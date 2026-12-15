@@ -57,6 +57,7 @@ export function analyzeGroup(g: BidGroup, nextNr: number, DP?: typeof DOMParser,
     try { doc = parseGaeb(base(f.path), f.data, DP); used = f; break; } catch (e) { warnungen.push(`„${base(f.path)}“ konnte nicht gelesen werden.`); }
   }
   if (!doc || !used) return null;
+  if (!pre) warnungen.push(...(doc.hinweise ?? []));
   if (!pre && !is84(used.path)) warnungen.push(`Preise aus „${base(used.path)}“ gelesen (Endung ${used.path.slice(-3).toUpperCase()} statt x84): Die Datei enthält Bieterpreise und wurde deshalb als Angebot erkannt.`);
   if (distinct.length > 1 && formats.size === 1) warnungen.push(`Mehrere unterschiedliche Preisdateien gefunden – verwendet: „${base(used.path)}“.`);
 

@@ -17,7 +17,7 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 /** Positionszeile: OZ mit mindestens zwei Stufen, danach Text (z. B. „01.1 Abdichtung … KG: - KG: -“). */
 const POS_START = /^(\d{1,3}(?:\.\d{1,4}){1,4})\s+(\S.*)$/;
 /** Titelzeile: „01 Titel Abdichtungen“, „01.02 Titel …“ (Inhaltsverzeichnis mit Seitenzahl am Ende). */
-const TITEL = /^(\d{1,3}(?:\.\d{1,4}){0,3})\s+(?:Titel|Untertitel|Abschnitt|Los)\s+(.+?)(?:\s+\d{1,4}(?:\s+[\d.,]+)?)?$/i;
+const TITEL = /^(\d{1,3}(?:\.\d{1,4}){0,3})\s+(?:Titel|Untertitel|Abschnitt|Unterabschnitt|Bereich|Los)\s+(.+?)(?:\s+\d{1,4}(?:\s+[\d.,]+)?)?$/i;
 /** LV-Zeile im Seitenkopf: „01 LV Landschaftstreppe - Landschaftsarbeiten“. */
 const LV_ZEILE = /^\d{1,3}\s+LV\s+(.+)$/;
 /** Seitenkopf/-fuß und Überträge – gehören zu keiner Position. */
@@ -50,7 +50,9 @@ function auswerten(b: Block): GaebPos | null {
   return { oz: b.oz, kurz: b.kopf.replace(/\s+KG:.*$/, '').trim(), lang, menge, einheit, bedarf: BEDARF.test(b.kopf + ' ' + text), ep, gp };
 }
 
-export function lvAusPdf(lines: string[]): GaebDoc | null {
+export function lvAusPdf(roh: string[]): GaebDoc | null {
+  // manche AVA-Programme setzen „⋅“ (U+22C5) statt Leerzeichen („GP⋅……“, „Alle⋅Einzelbeträge“)
+  const lines = roh.map((l) => l.replace(/\u22c5/g, ' '));
   const titles: Record<string, string> = {};
   let lvName = '';
   const blocks: Block[] = [];
@@ -74,8 +76,8 @@ export function lvAusPdf(lines: string[]): GaebDoc | null {
     if (/^Summe\b/i.test(l)) { cur = null; continue; }
     if (RAUSCHEN.test(l) || seitenkopf(l)) continue;
     const m = l.match(POS_START);
-    // Datum („07.04.2026 …“) und Mengenzeile („1.800 m²“) sind keine OZ
-    if (m && !/^\d{1,2}\.\d{1,2}\.\d{2,4}$/.test(m[1]) && !new RegExp(String.raw`^(?:${EINHEIT})(?:\s+[-\d.,\s]*)?$`, 'i').test(m[2])) { cur = { oz: m[1], kopf: m[2], zeilen: [] }; blocks.push(cur); continue; }
+    // Datum („07.04.2026 …“) und Mengenzeile („1.800 m²“) sind keine OZ; „01.01.10“ (Position 10) ist kein Datum
+    if (m && !/^\d{1,2}\.\d{1,2}\.\d{4}$/.test(m[1]) && !new RegExp(String.raw`^(?:${EINHEIT})(?:\s+[-\d.,\s]*)?$`, 'i').test(m[2])) { cur = { oz: m[1], kopf: m[2], zeilen: [] }; blocks.push(cur); continue; }
     cur?.zeilen.push(l);
   }
   // Dieselbe OZ kann mehrfach vorkommen (Kurzübersicht in den Vorbemerkungen, dann die Position) – die mit Menge zählt

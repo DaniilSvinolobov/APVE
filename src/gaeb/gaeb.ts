@@ -38,6 +38,7 @@ export interface GaebDoc {
   totals: Record<string, number>; // Summe laut Datei je OZ-Prefix
   total: { net: number | null; gross: number | null };
   kopf?: GaebKopf;
+  hinweise?: string[]; // Auffälligkeiten beim Lesen der Datei (z. B. doppelte Ordnungszahlen)
 }
 
 const empty = (format: GaebDoc['format'], phase: number): GaebDoc => ({
@@ -81,11 +82,12 @@ const isoDate = (d: string) => {
 /**
  * OZ aus dem 9-stelligen Feld. Enthält es Leerzeichen („00     1“), wird es anhand der OZ-Maske aus
  * Satzart 00 (z. B. „1122PPPPI“: Ebene 1 = 2, Ebene 2 = 2, Position = 4, Index = 1 Stelle) zerlegt –
- * so entsteht dieselbe OZ wie in der X-Datei („00.1“). Ohne Leerzeichen bleibt es bei der Zweiergruppierung.
+ * so entsteht dieselbe OZ wie in der X-Datei („00.1“). Auch reine Ziffernfolgen folgen der Maske: „01010001“ ist
+ * bei „1122PPPPI“ die Position 01.01.0001 (nicht 01.01.00.01). Ohne Maske bleibt es bei der Zweiergruppierung.
  */
 export function dOz(field: string, mask: string): string {
   const f = field.replace(/\s+$/, '');
-  if (!/\s/.test(f.trim()) || !mask) return chunkOz(f.trim());
+  if (!mask || f.length > mask.length) return chunkOz(f.trim());
   const parts: string[] = [];
   let pos = 0;
   for (const run of mask.replace(/I+$/, '').match(/(.)\1*/g) ?? []) {
@@ -112,7 +114,7 @@ function parseD(buf: Uint8Array): GaebDoc {
     const body = l.slice(2, 72);
     switch (t) {
       case '00': doc.phase = Number(l.slice(10, 12)) || doc.phase; mask = l.match(/\s([1-9]*P+I?)(?=\d{2}\s)/)?.[1] ?? ''; break;
-      case '01': doc.projekt = body.slice(0, 40).trim(); doc.datum = isoDate(l.slice(42, 52)); break;
+      case '01': doc.projekt = body.slice(0, 40).trim(); doc.datum = isoDate(l.slice(42, 50)); break; // Datum TT.MM.JJ (8 Stellen), danach folgt ein weiteres Datum
       case '02': doc.bezeichnung = body.trim(); break;
       case '03': doc.auftraggeber = body.trim(); break;
       case '04': doc.bieter = body.trim(); break;
@@ -314,17 +316,32 @@ function parseX(buf: Uint8Array, DOMParserCtor: typeof DOMParser): GaebDoc {
   if (totals) { doc.total.net = num(txt(kid(totals, 'TotalNet'))); doc.total.gross = num(txt(kid(totals, 'TotalGross'))); }
   doc.kopf = xmlKopf(award, totals);
 
+  const doppelt: string[] = [];
+  /** Ordnungszahlen der Geschwister; kommt eine doppelt vor (Fehler im Export des Bieters), wird nach Reihenfolge nummeriert. */
+  const nummern = (els: El[], path: string[]) => {
+    const r = els.map((e) => e.getAttribute('RNoPart') ?? '');
+    if (new Set(r).size === r.length) return r;
+    const w = Math.max(...r.map((x) => x.length));
+    const neu = r.map((_, i) => String(i + 1).padStart(w, '0'));
+    doppelt.push(`${[...path, r[0]].join('.')} (${r.length}×) → ${neu.map((n) => [...path, n].join('.')).join(', ')}`);
+    return neu;
+  };
   const walk = (body: El | undefined, path: string[]) => {
     if (!body) return;
+    const ctgy = kids(body, 'BoQCtgy');
+    const nrC = nummern(ctgy, path);
+    const rno = new Map(ctgy.map((c, i) => [c, nrC[i]]));
     for (const c of Array.from(body.children)) {
       if (c.localName === 'BoQCtgy') {
-        const p = [...path, c.getAttribute('RNoPart') ?? ''];
+        const p = [...path, rno.get(c) ?? ''];
         const lbl = kid(c, 'LblTx');
         if (lbl) doc.titles[p.join('.')] = xmlText(lbl).replace(/\s+/g, ' ');
         walk(kid(c, 'BoQBody'), p);
       } else if (c.localName === 'Itemlist') {
-        for (const it of kids(c, 'Item')) {
-          const oz = [...path, it.getAttribute('RNoPart') ?? ''].join('.');
+        const items = kids(c, 'Item');
+        const nr = nummern(items, path);
+        for (const [i, it] of items.entries()) {
+          const oz = [...path, nr[i]].join('.');
           const d = kid(it, 'Description');
           const ct = d && kid(d, 'CompleteText');
           const outl = ct && kid(ct, 'OutlineText');
@@ -344,6 +361,7 @@ function parseX(buf: Uint8Array, DOMParserCtor: typeof DOMParser): GaebDoc {
     }
   };
   walk(boq && kid(boq, 'BoQBody'), []);
+  if (doppelt.length) doc.hinweise = [`Die Datei enthält doppelte Ordnungszahlen (Fehler im Export des Bieters); sie wurden nach der Reihenfolge nummeriert: ${doppelt.slice(0, 3).join('; ')}${doppelt.length > 3 ? ' …' : ''}. Bitte die Zuordnung prüfen.`];
   return doc;
 }
 

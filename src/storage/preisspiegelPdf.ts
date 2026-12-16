@@ -8,6 +8,7 @@ import type { Los, LvPos, State } from '../domain/types';
 import { computeLos, losPositions, lvFremd, schaetzSumme, titelKey, zkey, zusatzWert, type Cell } from '../domain/calc';
 import { fmtDate, fmtDateTime, fmtEur, fmtNum, fmtPct, round2 } from '../domain/fmt';
 import { BOTTOM, C, M, PH, PW, TOP, clean, downloadPdf, fit, hex, neuesPdf, wrap, type Fonts } from './pdfBasis';
+import { ohneLose } from '../domain/lose';
 
 export type Basis = 'min' | 'schaetz' | 'beide';
 type BK = 'min' | 'sch';
@@ -16,13 +17,13 @@ type RK = 'avg' | 'min' | 'sch';
 interface TOpt { f?: PDFFont; size?: number; color?: RGB; align?: 'l' | 'r' | 'c'; w?: number; italic?: boolean }
 
 export async function downloadPreisspiegelPdf(s: State, los: Los, rd: number, basis: Basis) {
-  downloadPdf(await preisspiegelPdf(s, los, rd, basis), `Preisspiegel_${los.nr}_Runde${rd}.pdf`);
+  downloadPdf(await preisspiegelPdf(s, los, rd, basis), `Preisspiegel${ohneLose(s) ? '' : `_${los.nr}`}_Runde${rd}.pdf`);
 }
 
 export async function preisspiegelPdf(s: State, los: Los, rd: number, basis: Basis): Promise<Uint8Array> {
   const { doc, F } = await neuesPdf();
   const p = s.project;
-  doc.setTitle(`Preisspiegel ${los.nr} ${los.name}`.trim());
+  doc.setTitle(`Preisspiegel ${ohneLose(s) ? '' : los.nr} ${los.name}`.replace(/\s+/g, ' ').trim());
   doc.setAuthor(p.ersteller || p.vergabestelle || '');
   doc.setSubject(p.titel || '');
 
@@ -91,7 +92,7 @@ export async function preisspiegelPdf(s: State, los: Los, rd: number, basis: Bas
   const rundeTxt = rd === 1 ? 'Hauptangebote' : `Nachverhandlung${rd > 2 ? ' ' + (rd - 1) : ''}`;
   const heute = new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
   const projTxt = [p.nummer, p.titel].filter(Boolean).join(' · ') || 'Preisspiegel';
-  const losTxt = `${los.nr}${los.name ? ' – ' + los.name : ''}`;
+  const losTxt = ohneLose(s) ? los.name || p.titel || '' : `${los.nr}${los.name ? ' – ' + los.name : ''}`;
 
   /* ---------- Zeichenhilfen ---------- */
   const T = (pg: PDFPage, t: string, x: number, y: number, o: TOpt = {}) => {
@@ -186,7 +187,7 @@ export async function preisspiegelPdf(s: State, los: Los, rd: number, basis: Bas
     const projLines = [p.nummer, ...wrap(p.titel, F.r, 9.5, rw - 18, 2)].filter(Boolean);
     field('Projekt', projLines.length ? projLines : [''], rx, y, rw, 20 + Math.max(1, projLines.length) * 12.5 + 4); y -= 20 + Math.max(1, projLines.length) * 12.5 + 4 + 8;
     if (p.auftraggeber) { field('Auftraggeber', [p.auftraggeber], rx, y, rw, 36); y -= 44; }
-    field('Leistung (Los)', [los.nr, ...wrap(los.name, F.r, 9.5, rw - 18, 2)], rx, y, rw, 50); y -= 58;
+    field(ohneLose(s) ? 'Leistung' : 'Leistung (Los)', ohneLose(s) ? wrap(los.name || p.titel || '', F.r, 9.5, rw - 18, 2) : [los.nr, ...wrap(los.name, F.r, 9.5, rw - 18, 2)], rx, y, rw, 50); y -= 58;
     field('Ausführungsbeginn', [clean(p.beginn)], rx, y, half, 36);
     field('Ausführungsende', [clean(p.ende)], rx + half + 8, y, half, 36); y -= 44;
     field('Eröffnung', [p.eroeffnung ? fmtDateTime(p.eroeffnung) : ''], rx, y, half, 36);

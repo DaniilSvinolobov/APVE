@@ -10,6 +10,7 @@ import { docStore } from '../import/docStore';
 import { Icon } from '../components/ui';
 import { useGeo } from '../geo/entfernung';
 import { VollstaendigkeitPdfButton } from './Vollstaendigkeit';
+import { ohneLose } from '../domain/lose';
 
 type Up = (fn: (d: State) => void) => void;
 
@@ -47,10 +48,10 @@ export function StepVermerk({ s, up }: { s: State; up: Up }) {
   for (const l of s.lose) {
     const cells = computeLos(s, l);
     for (const c of cells) {
-      if (getBew(s, c.offer.id, l.id).ausschluss === 'fehlender Eignungsnachweise') open.push(`${l.nr}, Nr. ${c.offer.nr}: Ausschlussgrund bitte konkretisieren`);
-      if (c.flags.some((f) => f.text.includes('Aufklärung prüfen'))) open.push(`${l.nr}, Nr. ${c.offer.nr}: Preisaufklärung offen`);
-      if (c.mengeAbw.length) open.push(`${l.nr}, Nr. ${c.offer.nr}: Menge weicht vom LV ab (Preisspiegel prüfen)`);
-      if (c.rechenDiff != null && Math.abs(c.rechenDiff) > 0.01 && !c.mengeAbw.length) open.push(`${l.nr}, Nr. ${c.offer.nr}: Rechenabweichung`);
+      if (getBew(s, c.offer.id, l.id).ausschluss === 'fehlender Eignungsnachweise') open.push(`${ohneLose(s) ? '' : `${l.nr}, `}Nr. ${c.offer.nr}: Ausschlussgrund bitte konkretisieren`);
+      if (c.flags.some((f) => f.text.includes('Aufklärung prüfen'))) open.push(`${ohneLose(s) ? '' : `${l.nr}, `}Nr. ${c.offer.nr}: Preisaufklärung offen`);
+      if (c.mengeAbw.length) open.push(`${ohneLose(s) ? '' : `${l.nr}, `}Nr. ${c.offer.nr}: Menge weicht vom LV ab (Preisspiegel prüfen)`);
+      if (c.rechenDiff != null && Math.abs(c.rechenDiff) > 0.01 && !c.mengeAbw.length) open.push(`${ohneLose(s) ? '' : `${l.nr}, `}Nr. ${c.offer.nr}: Rechenabweichung`);
     }
   }
   for (const o of s.offers.filter((x) => !x.status && istHaupt(x))) {
@@ -60,7 +61,7 @@ export function StepVermerk({ s, up }: { s: State; up: Up }) {
   }
   for (const l of s.lose.filter((x) => x.imVermerk)) {
     const rs = s.offers.filter((o) => o.lose.includes(l.id)).map((o) => o.runde);
-    if (rs.length && Math.max(...rs) > Math.min(...rs) && !s.nvGrund?.[l.id]?.trim()) open.push(`${l.nr}: Anlass der Nachverhandlung fehlt (Schritt Wertung)`);
+    if (rs.length && Math.max(...rs) > Math.min(...rs) && !s.nvGrund?.[l.id]?.trim()) open.push(`${ohneLose(s) ? '' : `${l.nr}: `}Anlass der Nachverhandlung fehlt (Schritt Wertung)`);
   }
   for (const o of s.offers) if (o.status === 'formal' && !o.statusGrund?.trim()) open.push(`Nr. ${o.nr}: Grund des formalen Ausschlusses fehlt (Schritt Unterlagen)`);
   for (const o of s.offers) if (o.runde > 1 && !o.basis) open.push(`Nr. ${o.nr}: Nachverhandlung keinem Hauptangebot zugeordnet (Schritt Unterlagen)`);
@@ -69,7 +70,7 @@ export function StepVermerk({ s, up }: { s: State; up: Up }) {
   for (const l of s.lose.filter((x) => x.imVermerk)) {
     const ew = engereWahl(s, computeLos(s, l));
     for (const c of ew.ranked.filter((x) => !ew.take.includes(x)))
-      if (!getBew(s, c.offer.id, l.id).nichtGewertet.trim() && !nichtGewertetAuto(s, c, ew.take)) open.push(`${l.nr}, Nr. ${c.offer.nr}: Grund angeben, warum das Angebot nicht weiter gewertet wird (Schritt Wertung)`);
+      if (!getBew(s, c.offer.id, l.id).nichtGewertet.trim() && !nichtGewertetAuto(s, c, ew.take)) open.push(`${ohneLose(s) ? '' : `${l.nr}, `}Nr. ${c.offer.nr}: Grund angeben, warum das Angebot nicht weiter gewertet wird (Schritt Wertung)`);
   }
   const einzeln = new Map(s.lose.filter((l) => l.imVermerk).flatMap((l) => engereWahl(s, computeLos(s, l)).take.map((c) => [c.offer.id, c.offer] as const)));
   for (const o of einzeln.values()) {

@@ -4,6 +4,7 @@ import { computeLos, losPositions, lvFremd, mindestEuro, positionsVergleich, sch
 import { fmtEur, fmtNum, fmtPct, parseNum, round2 } from '../domain/fmt';
 import { Chip, FlagList, Icon, NumInput, Seg, Tabs } from '../components/ui';
 import { downloadCsv } from '../storage/exportCsv';
+import { ohneLose } from '../domain/lose';
 
 type Up = (fn: (d: State) => void) => void;
 type RK = 'avg' | 'min' | 'sch';
@@ -97,7 +98,7 @@ export function StepPreisspiegel({ s, up }: { s: State; up: Up }) {
     rows.push([], ['', 'Summe netto', '', '', ...cells.flatMap((c) => ['', c.sumNet ?? '']), ...fill(tot((c) => c.sumNet))], ['', 'Nachlass %', '', '', ...cells.flatMap((c) => ['', c.nachlass]), ...blank], ['', 'Nachlass €', '', '', ...cells.flatMap((c) => ['', nlBetrag(c) ?? '']), ...blank], ['', 'Gesamt netto', '', '', ...cells.flatMap((c) => ['', c.net ?? '']), ...fill(netRef)], ['', `zzgl. MwSt. (${s.project.mwst} %)`, '', '', ...cells.flatMap((c) => ['', c.net == null ? '' : round2(c.net * (mw - 1))]), ...fill(netRef.map((v) => (v === '' ? v : round2(Number(v) * (mw - 1)))))], ['', 'Gesamt brutto', '', '', ...cells.flatMap((c) => ['', c.gross ?? '']), ...fill(netRef.map((v) => (v === '' ? v : round2(Number(v) * mw))))]);
     for (const k of ['min', 'sch'] as BK[]) rows.push(['', `% ${bLabel[k]}`, '', '', ...cells.flatMap((c) => ['', pr(pct(c.net, totNet[k]))]), ...fill(netRef.map((v) => pr(pct(v === '' ? null : Number(v), totNet[k]))))]);
     if (hasSkonto) rows.push(['', 'Skonto % (informativ)', '', '', ...cells.flatMap((c) => ['', c.offer.skonto ?? '']), ...blank], ['', 'Gesamt brutto abzgl. Skonto (informativ)', '', '', ...cells.flatMap((c) => { const sk = skontoOf(c); return ['', c.gross == null ? '' : round2(c.gross - (sk ?? 0))]; }), ...blank]);
-    downloadCsv(`Preisspiegel_${los.nr}_Runde${rd}.csv`, [head, ...rows]);
+    downloadCsv(`Preisspiegel${ohneLose(s) ? '' : `_${los.nr}`}_Runde${rd}.csv`, [head, ...rows]);
   };
 
   /* PDF wird im Browser erzeugt; Modul erst bei Bedarf laden */
@@ -152,14 +153,14 @@ export function StepPreisspiegel({ s, up }: { s: State; up: Up }) {
             <button className="btn" onClick={exportPdf} disabled={pdfBusy || cells.length === 0}><Icon name="download" /> {pdfBusy ? 'PDF wird erstellt …' : 'PDF'}</button>
           </div>
         </div>
-        <Tabs value={los.id} onChange={setLosId} items={s.lose.map((l) => ({ value: l.id, label: l.nr, sub: l.name }))} />
+        {!ohneLose(s) && <Tabs value={los.id} onChange={setLosId} items={s.lose.map((l) => ({ value: l.id, label: l.nr, sub: l.name }))} />}
         {runden.length > 1 && (
           <div className="row" style={{ margin: '14px 0 0' }}>
             <span className="field-label">Runde:</span>
             {runden.map((r) => <button key={r} className={`pill btnpill ${r === rd ? 'on' : ''}`} onClick={() => setRunde(r)}>{r === 1 ? 'Hauptangebote' : `Nachverhandlung${r > 2 ? ' ' + (r - 1) : ''}`} ({cellsAll.filter((c) => c.offer.runde === r).length})</button>)}
           </div>
         )}
-        {cells.length === 0 ? <p className="muted" style={{ marginTop: 18 }}>Für {los.nr} liegt in dieser Runde kein Angebot vor.</p> : (
+        {cells.length === 0 ? <p className="muted" style={{ marginTop: 18 }}>{ohneLose(s) ? 'In dieser Runde liegt kein Angebot vor.' : `Für ${los.nr} liegt in dieser Runde kein Angebot vor.`}</p> : (
           <>
             <div className="toolbar">
               {hasLv && <div className="row">

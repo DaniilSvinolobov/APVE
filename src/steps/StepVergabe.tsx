@@ -5,6 +5,7 @@ import { uid } from '../domain/fmt';
 import { Field, Icon, NumInput } from '../components/ui';
 import { LvKarte } from './LvKarte';
 import { findeOrt, useGeo } from '../geo/entfernung';
+import { ohneLose } from '../domain/lose';
 
 type Up = (fn: (d: State) => void) => void;
 
@@ -60,15 +61,16 @@ export function StepVergabe({ s, up }: { s: State; up: Up }) {
 
       <section className="card">
         <div className="card-head">
-          <h2>Lose</h2>
+          <h2>{ohneLose(s) ? 'Leistung' : 'Lose'}</h2>
           <button className="btn" onClick={() => up((d) => void d.lose.push({ id: uid(), oz: String(d.lose.length + 1).padStart(2, '0'), nr: `LOS${d.lose.length + 1}`, name: '', kosten: null, imVermerk: true, imBudget: true }))}><Icon name="plus" /> Los</button>
         </div>
         {s.lose.length === 0 && <p className="muted">Noch keine Lose – entstehen beim Laden des LV oder über „+ Los“.</p>}
+        {ohneLose(s) && <p className="muted">Keine Losaufteilung: Das LV benennt keine Lose. Die Leistung wird als Ganzes gewertet und vergeben – Preisspiegel, Wertung und Vermerk führen keine Los-Nummer. Nur wenn doch nach Losen vergeben wird: „+ Los“.</p>}
         <div className="loslist">
           {s.lose.map((l, i) => (
-            <div className="losrow" key={l.id}>
-              <input className="nr" value={l.nr} onChange={(e) => up((d) => void (d.lose[i].nr = e.target.value))} aria-label="Los-Nr." />
-              <input value={l.name} onChange={(e) => up((d) => void (d.lose[i].name = e.target.value))} placeholder="Bezeichnung des Loses" aria-label="Bezeichnung" />
+            <div className={`losrow${ohneLose(s) ? ' ohne' : ''}`} key={l.id}>
+              {!ohneLose(s) && <input className="nr" value={l.nr} onChange={(e) => up((d) => void (d.lose[i].nr = e.target.value))} aria-label="Los-Nr." />}
+              <input value={l.name} onChange={(e) => up((d) => void (d.lose[i].name = e.target.value))} placeholder={ohneLose(s) ? 'Bezeichnung der Leistung' : 'Bezeichnung des Loses'} aria-label="Bezeichnung" />
               <NumInput value={l.kosten ?? kostenOf(s, l)} onChange={(v) => up((d) => void (d.lose[i].kosten = v))} suffix="€" placeholder="Kostenvoranschlag" label="Kostenvoranschlag" className={l.kosten == null && kostenOf(s, l) != null ? 'berechnet' : ''} />
               <label className="mini"><input type="checkbox" checked={l.imVermerk} onChange={(e) => up((d) => void (d.lose[i].imVermerk = e.target.checked))} /> im Vermerk</label>
               <label className="mini"><input type="checkbox" checked={l.imBudget} onChange={(e) => up((d) => void (d.lose[i].imBudget = e.target.checked))} /> im Budget</label>

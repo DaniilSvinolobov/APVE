@@ -5,6 +5,7 @@ import { istHaupt, selberBieter, vorRunde } from '../domain/runden';
 import { fmtDate, fmtEUR, fmtNum, fmtDateTime, listDe, round2 } from '../domain/fmt';
 import { kmFuerVermerk } from '../geo/entfernung';
 import { anfrageBieter } from './anfrage';
+import { fuerLos, losTitel, ohneLose } from '../domain/lose';
 
 export type Block =
   | { t: 'meta'; lines: { k?: string; v: string; bold?: boolean }[] }
@@ -24,7 +25,7 @@ const losNrList = (lose: Los[]) => {
   if (nums.length === lose.length && nums.length > 1 && nums.every((n, i) => i === 0 || n === nums[i - 1] + 1)) return `LOS${nums[0]}-${nums[nums.length - 1]}`;
   return lose.map((l) => l.nr).join('+');
 };
-export const footerText = (s: State) => `${s.project.titel || 'Vergabe'}${s.lose.length ? ' / ' + losNrList(s.lose) : ''}, Vergabevermerk vom ${fmtDate(s.project.datum)}`;
+export const footerText = (s: State) => `${s.project.titel || 'Vergabe'}${s.lose.length && !ohneLose(s) ? ' / ' + losNrList(s.lose) : ''}, Vergabevermerk vom ${fmtDate(s.project.datum)}`;
 
 /** Anlagenverzeichnis inkl. automatisch erzeugter Standardanlagen. */
 export function anlagenList(s: State): { key: string; titel: string; custom?: boolean }[] {
@@ -67,7 +68,7 @@ export function buildVermerk(s: State): Block[] {
       { v: p.titel || 'Maßnahme', bold: true },
       ...(p.massnahmeNr?.trim() ? [{ k: 'Maßnahmennummer:', v: p.massnahmeNr.trim(), bold: true }] : []),
       { k: 'Vergabenummer:', v: p.nummer || '–', bold: true },
-      ...s.lose.map((l, i) => ({ k: i === 0 ? 'Leistung:' : '', v: `${l.nr}: ${l.name}`, bold: true })),
+      ...s.lose.map((l, i) => ({ k: i === 0 ? 'Leistung:' : '', v: losTitel(s, l, p.titel), bold: true })),
       { v: 'Prüfbericht und Vergabevorschlag (Vergabevermerk)', bold: true },
     ],
   });
@@ -79,14 +80,14 @@ export function buildVermerk(s: State): Block[] {
 
   /* 2 */
   B.push({ t: 'h', n: '2.', text: 'Gegenstand der Ausschreibung', lvl: 1 });
-  B.push(T('gegenstand', `Bei den ausgeschriebenen Leistungen handelt es sich um:\n${s.lose.map((l, i) => `${l.nr}: ${l.name}${i === s.lose.length - 1 ? '.' : ''}`).join('\n')}`));
+  B.push(T('gegenstand', `Bei den ausgeschriebenen Leistungen handelt es sich um:\n${s.lose.map((l, i) => `${losTitel(s, l, p.titel || '…')}${i === s.lose.length - 1 ? '.' : ''}`).join('\n')}`));
 
   /* 3 */
   B.push({ t: 'h', n: '3.', text: 'Vergabeverfahren', lvl: 1 });
   B.push(T('verfahren', `Gewähltes Vergabeverfahren: ${p.verfahren || '–'}`));
   if (s.lose.some((l) => kostenOf(s, l) != null)) {
     B.push({ t: 'p', id: '_kosten', text: `Ermittlung Baukosten, Kostenvoranschlag${p.kostenDatum ? ' vom ' + fmtDate(p.kostenDatum) : ''}:` });
-    B.push({ t: 'kv', rows: s.lose.filter((l) => kostenOf(s, l) != null).map((l) => ({ k: `${l.nr}:`, v: fmtEUR(kostenOf(s, l)) })), ra: true });
+    B.push({ t: 'kv', rows: s.lose.filter((l) => kostenOf(s, l) != null).map((l) => ({ k: ohneLose(s) ? 'Gesamt:' : `${l.nr}:`, v: fmtEUR(kostenOf(s, l)) })), ra: true });
   }
   B.push({ t: 'p', id: '_fristen', text: 'Vergabefristen:' });
   B.push({ t: 'kv', rows: [
@@ -156,7 +157,7 @@ export function buildVermerk(s: State): Block[] {
   for (const l of s.lose) {
     const cells = (allCells.get(l.id) ?? []).filter((c) => c.offer.runde === hr);
     if (!cells.length) continue;
-    B.push({ t: 'h', n: '', text: `${l.nr}: ${l.name}`, lvl: 3 });
+    if (!ohneLose(s)) B.push({ t: 'h', n: '', text: losTitel(s, l), lvl: 3 });
     B.push(rangTab(cells));
   }
 
@@ -165,7 +166,7 @@ export function buildVermerk(s: State): Block[] {
   const gewertet = (l: Los) => (allCells.get(l.id) ?? []).filter((c) => c.offer.runde === hr && c.rankAll && !c.offer.status).sort((a, b) => a.rankAll! - b.rankAll!);
   const offenPos = s.lose.flatMap((l) => gewertet(l).filter((c) => s.lv.length && (c.missing || c.zero)).map((c) => `Im Angebot Nr. ${c.offer.nr}${s.lose.length > 1 ? ` (${l.nr})` : ''} ${c.missing ? `${c.missing === 1 ? 'ist 1 Position' : `sind ${c.missing} Positionen`} nicht verpreist` : ''}${c.missing && c.zero ? ', ' : ''}${c.zero ? `${c.zero === 1 ? 'ist 1 Position' : `sind ${c.zero} Positionen`} mit 0,00 € verpreist` : ''}.`));
   B.push(T('rechnerisch', [
-    errs.length ? `Bei folgenden Angeboten wurden Rechenfehler festgestellt: ${errs.map((c) => `Angebot Nr. ${c.offer.nr} (${c.los.nr})`).join(', ')}.` : 'Alle Angebote wurden nachgerechnet, es wurden keine Fehler festgestellt.',
+    errs.length ? `Bei folgenden Angeboten wurden Rechenfehler festgestellt: ${errs.map((c) => `Angebot Nr. ${c.offer.nr}${ohneLose(s) ? '' : ` (${c.los.nr})`}`).join(', ')}.` : 'Alle Angebote wurden nachgerechnet, es wurden keine Fehler festgestellt.',
     s.lv.length ? (offenPos.length ? offenPos.join('\n') : 'Alle Positionen der Angebote waren ordnungsgemäß verpreist.') : '',
     aNr('preisspiegel1'),
     'Nach abgeschlossener rechnerischer Prüfung ergibt sich folgendes Angebotsergebnis der Bieter:',
@@ -235,7 +236,7 @@ export function buildVermerk(s: State): Block[] {
     const first = cells.filter((c) => c.offer.runde === hrl);
     const { take, ranked } = engereWahl(s, cells);
     const eng = ranked.length > take.length;
-    B.push({ t: 'h', n: `4.${n}`, text: `Technische und wirtschaftliche Prüfung der Angebote ${l.nr}${eng ? ' (Engere Wahl)' : ''}`, lvl: 2 });
+    B.push({ t: 'h', n: `4.${n}`, text: `Technische und wirtschaftliche Prüfung der Angebote${ohneLose(s) ? '' : ` ${l.nr}`}${eng ? ' (Engere Wahl)' : ''}`, lvl: 2 });
     const ang = angemessenText(s, l, take);
     if (ang) B.push(T(`angem:${l.id}`, ang));
     take.forEach((c, i) => {
@@ -246,14 +247,14 @@ export function buildVermerk(s: State): Block[] {
     const later = [...new Set(cells.filter((c) => c.offer.runde > hrl).map((c) => c.offer.runde))].sort();
     for (const rd of later) {
       const rc = cells.filter((c) => c.offer.runde === rd);
-      B.push({ t: 'h', n: `4.${n}`, text: `Nachverhandlung der Angebote für ${l.nr}: ${l.name}`, lvl: 2 });
+      B.push({ t: 'h', n: `4.${n}`, text: ohneLose(s) ? 'Nachverhandlung der Angebote' : `Nachverhandlung der Angebote für ${losTitel(s, l)}`, lvl: 2 });
       const missing = first.filter((c) => !rc.some((x) => selberBieter(s, x.offer, c.offer)) && !c.excluded);
       B.push(T(`nv:${l.id}:${rd}`, [
         `Im Rahmen der technischen und wirtschaftlichen Prüfung (siehe Titel 4.${n - 1}) wurde Folgendes festgestellt:`,
         s.nvGrund?.[l.id]?.trim() || '[Anlass der Nachverhandlung angeben – Schritt „Wertung“]',
-        `Aufgrund o.g. Feststellungen wurde ${l.nr} nachverhandelt.`,
+        ohneLose(s) ? 'Aufgrund o.g. Feststellungen wurde nachverhandelt.' : `Aufgrund o.g. Feststellungen wurde ${l.nr} nachverhandelt.`,
         '',
-        `Es wurden insgesamt ${rc.length} nachverhandelte Angebote für ${l.nr}${rc.every((c) => !c.nachlass) ? ' ohne Nachlass' : ''} eingereicht.`,
+        `Es wurden insgesamt ${rc.length} nachverhandelte Angebote${fuerLos(s, l)}${rc.every((c) => !c.nachlass) ? ' ohne Nachlass' : ''} eingereicht.`,
         ...missing.map((c) => `Fa. ${c.offer.firma} hat im Rahmen der Nachverhandlung kein Angebot abgegeben.`),
         aNr('mitteilung2'),
       ].filter((x, i, a) => x !== '' || a[i - 1] !== '').join('\n')));
@@ -273,7 +274,7 @@ export function buildVermerk(s: State): Block[] {
     const c = zuschlagCell(s, l, cells);
     if (!c) continue;
     winners.push({ l, c });
-    B.push({ t: 'p', id: `_z:${l.id}`, text: `${l.nr}: Fa. ${c.offer.firma}` });
+    B.push({ t: 'p', id: `_z:${l.id}`, text: `${ohneLose(s) ? '' : `${l.nr}: `}Fa. ${c.offer.firma}` });
     const mw = round2((c.gross ?? 0) - (c.net ?? 0));
     B.push({ t: 'kv', rows: [
       ...(c.nachlass ? [{ k: `Angebotssumme netto vor Nachlass`, v: fmtEUR(c.sumNet) }, { k: `Nachlass ${pctDe(c.nachlass)} %`, v: fmtEUR(round2((c.net ?? 0) - (c.sumNet ?? 0))) }] : []),
@@ -288,8 +289,8 @@ export function buildVermerk(s: State): Block[] {
   const bud = p.budgetBrutto ?? budgetAusKosten(s);
   const diff = bud ? (sum / bud - 1) * 100 : null;
   B.push(T('budget', [
-    `Im Rahmen des Bauvorhabens „${p.titel || '…'}“ wurden für ${listDe(s.lose.filter((l) => l.imBudget).map((l) => l.nr))} durch Unterzeichner Baukosten in Höhe von brutto ${bud ? fmtEUR(bud) : '[Gesamtbudget angeben]'}${p.budgetBrutto == null && bud ? ` (Kostenvoranschlag${p.kostenDatum ? ` vom ${fmtDate(p.kostenDatum)}` : ''})` : ''} ermittelt.`,
-    bw.length ? `${listDe(bw.map((w) => `das Angebot des ${w.c.rank === 1 ? 'günstigsten' : 'für den Zuschlag vorgeschlagenen'} Bieters für ${w.l.nr}, Fa. ${w.c.offer.firma} vom ${fmtDate(w.c.offer.datum)}`)).replace(/^d/, 'D')} ${bw.length > 1 ? 'unterschreiten' : 'unterschreitet'} diese Kostenermittlung${diff != null && diff > 0 ? ' nicht' : diff != null && diff < -10 ? ' deutlich' : ''}${diff != null && Math.abs(diff) >= 0.005 ? ` um ca. ${pctDe(Math.abs(diff))} %` : ''} (Gesamt, brutto: ${fmtEUR(sum)}).`.replace('unterschreiten diese Kostenermittlung nicht', 'überschreiten diese Kostenermittlung').replace('unterschreitet diese Kostenermittlung nicht', 'überschreitet diese Kostenermittlung') : '',
+    `Im Rahmen des Bauvorhabens „${p.titel || '…'}“ wurden ${ohneLose(s) ? 'für die ausgeschriebene Leistung' : `für ${listDe(s.lose.filter((l) => l.imBudget).map((l) => l.nr))}`} durch Unterzeichner Baukosten in Höhe von brutto ${bud ? fmtEUR(bud) : '[Gesamtbudget angeben]'}${p.budgetBrutto == null && bud ? ` (Kostenvoranschlag${p.kostenDatum ? ` vom ${fmtDate(p.kostenDatum)}` : ''})` : ''} ermittelt.`,
+    bw.length ? `${listDe(bw.map((w) => `das Angebot des ${w.c.rank === 1 ? 'günstigsten' : 'für den Zuschlag vorgeschlagenen'} Bieters${fuerLos(s, w.l)}, Fa. ${w.c.offer.firma} vom ${fmtDate(w.c.offer.datum)}`)).replace(/^d/, 'D')} ${bw.length > 1 ? 'unterschreiten' : 'unterschreitet'} diese Kostenermittlung${diff != null && diff > 0 ? ' nicht' : diff != null && diff < -10 ? ' deutlich' : ''}${diff != null && Math.abs(diff) >= 0.005 ? ` um ca. ${pctDe(Math.abs(diff))} %` : ''} (Gesamt, brutto: ${fmtEUR(sum)}).`.replace('unterschreiten diese Kostenermittlung nicht', 'überschreiten diese Kostenermittlung').replace('unterschreitet diese Kostenermittlung nicht', 'überschreitet diese Kostenermittlung') : '',
   ].filter(Boolean).join('\n')));
 
   B.push({ t: 'gap' });
@@ -358,7 +359,7 @@ export function angemessenText(s: State, l: Los, take: Cell[]): string {
   const basis = s.project.kostenBasis;
   const anteil = cs.map((c) => ((basis === 'brutto' ? c.gross! : c.net!) / k) * 100);
   const lo = Math.min(...anteil), hi = Math.max(...anteil);
-  const L = [`Der Kostenvoranschlag (LV-Schätzpreis) für ${l.nr} beträgt ${basis} ${fmtEUR(k)}. ${cs.length > 1 ? `Die geprüften Angebote liegen zwischen ${pctDe(lo)} % und ${pctDe(hi)} %` : `Das geprüfte Angebot liegt bei ${pctDe(lo)} %`} des Schätzpreises (${basis}).`];
+  const L = [`Der Kostenvoranschlag (LV-Schätzpreis)${fuerLos(s, l)} beträgt ${basis} ${fmtEUR(k)}. ${cs.length > 1 ? `Die geprüften Angebote liegen zwischen ${pctDe(lo)} % und ${pctDe(hi)} %` : `Das geprüfte Angebot liegt bei ${pctDe(lo)} %`} des Schätzpreises (${basis}).`];
   const t = s.project.schwelle;
   if (cs.length > 1 && hi < 100 - t) L.push(`Insgesamt liegen die geprüften Angebote mit mehr als ${pctDe(t)} % Abweichung deutlich unter dem geschätzten Preis.`);
   return L.join('\n');
@@ -487,7 +488,7 @@ export function bewText(s: State, l: Los, cells: Cell[], c: Cell, nv = false): s
     if (b.qualifikation.trim()) L.push('', 'Fachliche Auswertung:', b.qualifikation.trim());
   }
   if (b.zusatz.trim()) L.push('', b.zusatz.trim());
-  L.push('', `Mit einer Gesamtsumme von brutto ${fmtEUR(c.gross)} unterbreitet ${name} in rechnerischer, fachlich-technischer und wirtschaftlicher Hinsicht das ${ord[rk - 1] ?? `${rk}.-günstigste`} Angebot${nv ? '' : ` für ${l.nr}`}.`);
+  L.push('', `Mit einer Gesamtsumme von brutto ${fmtEUR(c.gross)} unterbreitet ${name} in rechnerischer, fachlich-technischer und wirtschaftlicher Hinsicht das ${ord[rk - 1] ?? `${rk}.-günstigste`} Angebot${nv ? '' : fuerLos(s, l)}.`);
   return L.join('\n').replace(/\n{3,}/g, '\n\n');
 }
 void fmtDateTime;

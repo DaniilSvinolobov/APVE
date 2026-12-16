@@ -21,6 +21,7 @@ import { computeLos, lvFremd, summenFlags } from '../domain/calc';
 import { fmtDate, fmtNum } from '../domain/fmt';
 import { DropZone } from '../components/DropZone';
 import { Chip, Icon, Seg } from '../components/ui';
+import { ohneLose } from '../domain/lose';
 
 type Up = (fn: (d: State) => void) => void;
 
@@ -179,7 +180,7 @@ export function StepUnterlagen({ s, up }: { s: State; up: Up }) {
           </div>
           <div className="offer-sum">
             {cells.map((c) => c && o.lose.includes(c.los.id) && (
-              <div key={c.los.id}><small>{c.los.nr} netto{c.nachlass ? ` · −${fmtNum(c.nachlass)} %` : ''}</small><b>{c.net != null ? fmtNum(c.net) + ' €' : '–'}</b></div>
+              <div key={c.los.id}><small>{ohneLose(s) ? '' : `${c.los.nr} `}netto{c.nachlass ? ` · −${fmtNum(c.nachlass)} %` : ''}</small><b>{c.net != null ? fmtNum(c.net) + ' €' : '–'}</b></div>
             ))}
           </div>
           <button className="icon-btn" title={nv ? 'Nachverhandlung entfernen' : nachverhandlungen(s, o).length ? 'Angebot samt Nachverhandlung(en) entfernen' : 'Angebot entfernen'} onClick={() => up((d) => void (d.offers = d.offers.filter((x) => x.id !== o.id && x.basis !== o.id)))}><Icon name="trash" /></button>
@@ -197,12 +198,12 @@ export function StepUnterlagen({ s, up }: { s: State; up: Up }) {
               )}
             </div>
           )}
-          <div>
+          {(!ohneLose(s) || !o.lose.includes(s.lose[0].id)) && <div>
             <span className="opt-l">Lose</span>
             {s.lose.map((l) => (
-              <label key={l.id} className={`pill ${o.lose.includes(l.id) ? 'on' : ''}`}><input type="checkbox" checked={o.lose.includes(l.id)} onChange={(e) => setOffer(o.id, (x) => void (x.lose = e.target.checked ? [...x.lose, l.id] : x.lose.filter((id) => id !== l.id)))} />{l.nr}</label>
+              <label key={l.id} className={`pill ${o.lose.includes(l.id) ? 'on' : ''}`}><input type="checkbox" checked={o.lose.includes(l.id)} onChange={(e) => setOffer(o.id, (x) => void (x.lose = e.target.checked ? [...x.lose, l.id] : x.lose.filter((id) => id !== l.id)))} />{ohneLose(s) ? 'Angebot gilt für die Leistung' : l.nr}</label>
             ))}
-          </div>
+          </div>}
           <div>
             <span className="opt-l" title="Nachlass ohne Bedingung – wird in die Wertung eingerechnet (Skonto nicht)">Nachlass</span>
             <span className="numwrap sm" style={{ width: 84 }}><input value={o.nachlass ?? ''} placeholder="0,00" onChange={(e) => setOffer(o.id, (x) => void (x.nachlass = Number(e.target.value.replace(',', '.')) || null))} /><span className="suffix">%</span></span>

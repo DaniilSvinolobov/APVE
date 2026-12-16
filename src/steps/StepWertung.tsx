@@ -9,6 +9,7 @@ import { EignungEinwilligung, EignungKi, useEignung } from './EignungKi';
 import { NuEditor } from './Nachunternehmer';
 import { AnfrageKarte } from './Anfrage';
 import { leereAnfrage } from '../vermerk/anfrage';
+import { ohneLose } from '../domain/lose';
 
 type Up = (fn: (d: State) => void) => void;
 
@@ -51,11 +52,11 @@ export function StepWertung({ s, up }: { s: State; up: Up }) {
     <div className="stack">
       <section className="card">
         <h2>Wertung</h2>
-        <p className="lead">Je Los: <b>1</b> Rangfolge prüfen · <b>2</b> Vergabevorschlag bestätigen · <b>3</b> Begründung für den Vermerk ergänzen.</p>
-        <Tabs value={los.id} onChange={setLosId} items={s.lose.map((l) => ({ value: l.id, label: l.nr, sub: l.name }))} />
+        <p className="lead">{ohneLose(s) ? 'Keine Losaufteilung – die Leistung wird als Ganzes gewertet: ' : 'Je Los: '}<b>1</b> Rangfolge prüfen · <b>2</b> Vergabevorschlag bestätigen · <b>3</b> Begründung für den Vermerk ergänzen.</p>
+        {!ohneLose(s) && <Tabs value={los.id} onChange={setLosId} items={s.lose.map((l) => ({ value: l.id, label: l.nr, sub: l.name }))} />}
       </section>
 
-      {cells.length === 0 && <section className="card"><p className="muted">Für {los.nr} liegen keine Angebote vor (Schritt 2 → „Angebot gilt für“).</p></section>}
+      {cells.length === 0 && <section className="card"><p className="muted">Für {ohneLose(s) ? 'die Leistung' : los.nr} liegen keine Angebote vor (Schritt 2 → „Angebot gilt für“).</p></section>}
 
       {runden.map((r) => {
         const rc = cells.filter((c) => c.offer.runde === r);
@@ -63,7 +64,7 @@ export function StepWertung({ s, up }: { s: State; up: Up }) {
         const ncol = ewHier ? 10 : 9;
         return (
           <section className="card" key={r}>
-            <h2><span className="stepno">1</span>Rangfolge {los.nr} · {r === hrl ? (r === 1 ? 'Hauptangebote' : 'Angebote') : 'Nachverhandlung'}</h2>
+            <h2><span className="stepno">1</span>Rangfolge {ohneLose(s) ? '' : `${los.nr} · `}{r === hrl ? (r === 1 ? 'Hauptangebote' : 'Angebote') : 'Nachverhandlung'}</h2>
             {r !== hrl && (
               <label className="field wide nvgrund"><span className="field-label">Anlass der Nachverhandlung</span>
                 <textarea rows={2} value={s.nvGrund?.[los.id] ?? ''} onChange={(e) => up((d) => void (d.nvGrund = { ...(d.nvGrund ?? {}), [los.id]: e.target.value }))} placeholder="z. B. Missverständnisse bei Positionen, falsche Menge im LV …" />
@@ -141,7 +142,7 @@ export function StepWertung({ s, up }: { s: State; up: Up }) {
         <section className="card winner">
           <div className="trophy"><Icon name="check" /></div>
           <div className="winner-main">
-            <small>2 · Vergabevorschlag {los.nr}{finalR && finalR > 1 ? ' · nach Nachverhandlung' : ''}</small>
+            <small>2 · Vergabevorschlag{ohneLose(s) ? '' : ` ${los.nr}`}{finalR && finalR > 1 ? ' · nach Nachverhandlung' : ''}</small>
             <h3>{win.offer.firma}</h3>
             <div className="winner-nums"><b>{fmtEur(win.net)}</b> netto · {fmtEur(win.gross)} brutto{win.dKosten != null && ` · ${fmtPct(win.dKosten)} zum Kostenvoranschlag`}</div>
           </div>

@@ -107,7 +107,10 @@ export function verfahrenAus(t: string): string | null {
 /** Eckdaten aus Textzeilen (Deckblatt des LV-PDF, Vorbemerkungen). Die Beschriftungen werden am Anfang gesucht, die MwSt. im ganzen Text. */
 export function kopfAusText(lines: string[]): Kopf {
   const k: Kopf = {};
-  const vorn = lines.slice(0, 400);
+  // „⋅“ (U+22C5) steht in manchen AVA-PDFs statt Leerzeichen und vor Feldnamen („⋅Bauvorhaben“)
+  const vorn = lines.slice(0, 400).map((l) => l.replace(/\u22c5/g, ' ').trim());
+  // „Projekt: Fleetplatz“ ist oft nur ein Kurzname – „Bauvorhaben“/„Maßnahme“ hat für den Titel Vorrang
+  let titelSchwach = '';
   vorn.forEach((l, i) => {
     for (const [feld, mitDp, amAnfang] of LABELS) {
       if (k[feld]) continue;
@@ -125,6 +128,7 @@ export function kopfAusText(lines: string[]): Kopf {
       if (feld === 'baustelle' && (!m[0].includes(':') || v.split(' ').length > 8)) continue;
       if (feld === 'auftraggeber' && !k.agOrt) k.agOrt = plzOrt(v);
       if ((feld === 'beginn' || feld === 'ende') && !/\d{1,2}\.\d{1,2}\.|\bKW\b|\b20\d\d\b|sofort|Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember|Frühjahr|Sommer|Herbst|Winter|Quartal|Woche|Monat|Tag/i.test(v)) continue;
+      if (feld === 'titel' && /^[\s(]*(?:Projekt|Objekt|BV)/i.test(m[0])) { titelSchwach ||= ohneAnschrift(v); continue; }
       k[feld] = feld === 'nummer' ? v.split(' ')[0] : feld === 'baustelle' ? v : ohneAnschrift(v);
     }
     if (!k.eroeffnung) {
@@ -165,6 +169,7 @@ export function kopfAusText(lines: string[]): Kopf {
     const n = m ? Number(m[1] ?? m[2]) : 0;
     if (n > 0 && n <= 25) { k.mwst = n; break; }
   }
+  if (!k.titel && titelSchwach) k.titel = titelSchwach;
   return k;
 }
 

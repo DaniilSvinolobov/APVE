@@ -26,7 +26,7 @@ Oberfläche (steps/)  →  Vergabevermerk (vermerk/vermerk.ts) → Druck/PDF
 ## Ordner in `src/`
 | Ordner | Inhalt | React? |
 |---|---|---|
-| `domain/` | `types` (State & Co.), `calc` (Wertung, Rang), `runden` (Hauptangebot ↔ Nachverhandlung), `fmt` (deutsche Zahlen/Datum), `demo` (Beispiel-/Leerprojekt) | nein |
+| `domain/` | `types` (State & Co.), `calc` (Wertung, Rang), `runden` (Hauptangebot ↔ Nachverhandlung), `lose` (keine Losaufteilung: ein Los ohne OZ, ohne Los-Nr. in Oberfläche und Vermerk), `fmt` (deutsche Zahlen/Datum), `demo` (Beispiel-/Leerprojekt) | nein |
 | `gaeb/` | Parser GAEB 90 / 2000 / DA XML | nein |
 | `import/` | Einlesen und Zuordnen, siehe Datenfluss; `docStore.ts` hält Originaldateien nur im Arbeitsspeicher | nein |
 | `ki/` | optionale Dokumentprüfung (Einwilligung, Zugangscode, Zerlegen großer Dateien in `teile.ts`, Word-Formblätter als Text in `docx.ts`, strenge Zuordnung Formblatt → Prüfzeile in `formblatt.ts`, ein Dokument je Anfrage, Aufruf von `api/pruefen.ts` → Bedrock EU über `api/_ki.ts`) und Eignungsprüfung (`kiEignung.ts` → `api/eignung.ts`: Referenzen, Recherche) | nein |

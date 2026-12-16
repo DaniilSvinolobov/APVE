@@ -2,6 +2,7 @@ import type { Eignung, KiReferenz, Offer, RechercheProfil, State } from '../doma
 import { docStore, type DocFile } from '../import/docStore';
 import { b64, KiError } from './kiPruefung';
 import { zerlegen, type Teil } from './teile';
+import { ohneLose } from '../domain/lose';
 
 /**
  * Optionale Eignungsprüfung mit KI (api/eignung), je Funktion mit eigener Einwilligung:
@@ -28,7 +29,7 @@ export function referenzDocs(o: Offer): DocFile[] {
 }
 
 /** Bezeichnungen der Lose, für die das Angebot gilt („LOS1 Wege- und Landschaftsbauarbeiten“). */
-export const losNamen = (s: State, o: Offer) => s.lose.filter((l) => o.lose.includes(l.id)).map((l) => `${l.nr} ${l.name}`.trim());
+export const losNamen = (s: State, o: Offer) => s.lose.filter((l) => o.lose.includes(l.id)).map((l) => (ohneLose(s) ? l.name || s.project.titel : `${l.nr} ${l.name}`).trim()).filter(Boolean);
 
 async function post<T>(body: unknown, code: string): Promise<T> {
   const r = await fetch('/api/eignung', {

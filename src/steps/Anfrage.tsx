@@ -6,6 +6,7 @@ import { anfrageBieter, anfrageOf, anfrageText, ausschlussAuto, leereAnfrage, ty
 import { getBew, mindestEuro, titelKey } from '../domain/calc';
 import { FlagList, Icon, Seg } from '../components/ui';
 import { downloadText } from '../storage/exportCsv';
+import { ohneLose } from '../domain/lose';
 
 type Up = (fn: (d: State) => void) => void;
 type SetA = (fn: (a: Anfrage) => void) => void;
@@ -71,7 +72,7 @@ export function AnfrageKarte({ s, up, los, cells, offen, setOffen }: { s: State;
       <div className="row">
         <button className="btn primary" onClick={kopieren}><Icon name={kopiert ? 'check' : 'file'} /> {kopiert ? 'Kopiert' : 'Text kopieren'}</button>
         <a className="btn" href={`mailto:?subject=${encodeURIComponent(betreff)}&body=${encodeURIComponent(text)}`}><Icon name="arrow" /> In E-Mail-Programm öffnen</a>
-        <button className="btn" onClick={() => downloadText(`Rueckfrage_${los.nr}.txt`, text)}><Icon name="download" /> Als Textdatei</button>
+        <button className="btn" onClick={() => downloadText(`Rueckfrage${ohneLose(s) ? '' : `_${los.nr}`}.txt`, text)}><Icon name="download" /> Als Textdatei</button>
       </div>
       </>}
     </section>

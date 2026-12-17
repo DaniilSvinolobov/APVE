@@ -128,10 +128,13 @@ export function parseLvPdf(lines: string[], ref: RefPos[]): PdfPos[] {
     // Menge Einheit [EP GP] – das letzte Vorkommen im Block gilt (Texte nennen oft Maße wie „3 cm“)
     const priced = [...text.matchAll(new RegExp(String.raw`(${NUM})\s*${unit}(?=\s)\s+(${SNUM})\s+(${SNUM})`, 'gi'))].pop();
     const plain = [...text.matchAll(new RegExp(String.raw`(${NUM})\s*${unit}(?=\s|$)`, 'gi'))].pop();
-    // Fallback ohne passende Einheit im Text: letztes Zahlentripel Menge · EP · GP, das rechnerisch aufgeht
-    const nums = [...text.matchAll(new RegExp(String.raw`(?<![\d.,-])(${SNUM})(?![\d.,])`, 'g'))].map((m) => deNum(m[1]));
+    // Fallback ohne passende Einheit im Text: letztes Zahlentripel Menge · EP · GP, das rechnerisch aufgeht.
+    // Nur hinter der letzten „Menge Einheit“: Zahlen aus dem Langtext („Körnung 0/5 bis 0/12“ → 0 · 5 = 0) oder aus
+    // Seitenköpfen („LOS1+2“ → 1 · 2 = 2) sind keine Preise. Tripel mit Menge oder Betrag 0 gehen immer auf und zählen nicht.
+    const ab = plain ? plain.index! + plain[0].length : 0;
+    const nums = [...text.matchAll(new RegExp(String.raw`(?<![\d.,-])(${SNUM})(?![\d.,])`, 'g'))].filter((m) => m.index! >= ab).map((m) => deNum(m[1]));
     let tri: [number, number, number] | null = null;
-    for (let i = nums.length - 3; i >= 0 && !tri; i--) if (Math.abs(r2(nums[i] * nums[i + 1]) - nums[i + 2]) <= 0.01 && nums[i + 1] !== 0) tri = [nums[i], nums[i + 1], nums[i + 2]];
+    for (let i = nums.length - 3; i >= 0 && !tri; i--) if (Math.abs(r2(nums[i] * nums[i + 1]) - nums[i + 2]) <= 0.01 && nums[i] !== 0 && nums[i + 1] !== 0 && nums[i + 2] !== 0) tri = [nums[i], nums[i + 1], nums[i + 2]];
     if (!priced && tri) { out.push({ oz: b.oz, menge: tri[0], einheit: r.einheit, ep: tri[1], gp: tri[2] }); continue; }
     if (priced) { out.push({ oz: b.oz, menge: deNum(priced[1]), einheit: r.einheit, ep: deNum(priced[2]), gp: deNum(priced[3]) }); continue; }
     const psch = [...text.matchAll(new RegExp(String.raw`${PAUSCHAL}\s+(${SNUM})(?![\d,])`, 'gi'))].pop();

@@ -41,7 +41,7 @@ export function NvEinlesen({ s, o, up }: { s: State; o: Offer; up: Up }) {
         ? analyzeGroup(g, 0)
         : analyzeGroup(g, 0, undefined, { doc: preiseAlsDoc(vorher), quelle: '', hinweis: '', art: 'vorrunde' });
       if (!p) { setMsg({ ok: false, text: `Preisdatei nicht lesbar (${bids.map((f) => base(f.path)).join(', ')}).` }); return; }
-      if (bids.length) { const ck = summenCheck(p.doc); p.offer.check = { ...ck, pdf: await pdfSummenCheck(files, ck.gaeb ?? ck.positionen) }; }
+      if (bids.length) { const ck = summenCheck(p.doc); p.offer.check = { ...ck, pdf: await pdfSummenCheck(files, ck.positionen) }; }
       docStore.set(p.offer.id, p.docs);
       up((d) => nachverhandlungAnfuegen(d, o.id, p));
       setMsg({ ok: true, text: `${rundeName(vorher.runde + 1)} eingelesen: ${bids.length ? `Preise aus „${p.offer.quelle}“` : 'ohne Preisdatei (Preise der vorigen Runde)'}${p.offer.dateien.length ? `, ${p.offer.dateien.length} weitere Datei(en)` : ''}. Die Unterlagen des Hauptangebots bleiben unverändert.` });

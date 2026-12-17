@@ -181,22 +181,36 @@ export function lvFremd(s: State, cells: Cell[]): string | null {
   return `Die Angebote passen nicht zum geladenen LV${s.lvInfo?.lv ? ` (${s.lvInfo.lv}, ${s.lv.length} Positionen)` : ''}: bei ${abw.length} von ${cells.length} Angeboten weichen Mengen ab (${max((c) => c.mengeAbw.length)} Pos.), stehen neue Positionen (${max((c) => c.zusatz.length)}) oder fehlen Preise (${max((c) => c.missing)}). Vermutlich haben die Bieter nach einer anderen LV-Fassung kalkuliert – bitte im Schritt „Vergabe“ das aktuelle LV laden. Die Summen sind so nicht belastbar.`;
 }
 
-/** Gegenprobe der Angebotssumme: Wertungssumme gegen Endsumme der GAEB-Datei und gegen die Endsumme im PDF des Bieters. */
+/**
+ * Gegenprobe der Angebotssumme: Wertungssumme gegen die Summe der Positionen in der Bieterdatei, die Endsumme der
+ * GAEB-Datei gegen ihre eigenen Positionen und die Endsumme im PDF des Bieters. Gewertet werden immer die Positionen;
+ * eine falsche Endsumme in der Datei wird einmal gemeldet – zusammen mit dem, was das PDF dazu sagt.
+ */
 export function summenFlags(s: State, o: Offer): Flag[] {
   const ck = o.check;
   if (!ck) return [];
   const out: Flag[] = [];
   const w = offerWertung(s, o);
   const gleich = (a: number, b: number) => Math.abs(a - b) <= 0.01;
-  const ref = ck.gaeb ?? ck.positionen;
-  const quelle = ck.gaeb != null ? 'Bieterdatei (GAEB)' : 'Summe der Positionen in der Bieterdatei';
-  if (ref > 0) out.push(gleich(w, ref) ? { kind: 'ok', text: `Summe stimmt mit ${quelle} überein` } : { kind: 'bad', text: `Summe ${fmtEur(w)} weicht von ${quelle} ${fmtEur(ref)} ab (${w - ref > 0 ? '+' : ''}${fmtEur(round2(w - ref))})` });
-  if (ck.gaeb != null && !gleich(ck.gaeb, ck.positionen)) out.push({ kind: 'warn', text: `GAEB-Datei in sich widersprüchlich: Endsumme ${fmtEur(ck.gaeb)}, Summe der Positionen ${fmtEur(ck.positionen)}` });
+  const pos = ck.positionen;
+  if (pos > 0) out.push(gleich(w, pos) ? { kind: 'ok', text: 'Summe stimmt mit der Bieterdatei überein' } : { kind: 'bad', text: `Summe ${fmtEur(w)} weicht von der Summe der Positionen in der Bieterdatei ${fmtEur(pos)} ab (${w - pos > 0 ? '+' : ''}${fmtEur(round2(w - pos))})` });
   const pdf = ck.pdf;
-  if (pdf) {
+  const pdfBetrag = pdf?.lesbar && pdf.betrag != null ? pdf.betrag : null;
+  let pdfErledigt = false;
+  if (ck.gaeb != null && !gleich(ck.gaeb, pos)) {
+    const datei = `Endsumme in der GAEB-Datei (${fmtEur(ck.gaeb)})`;
+    if (pdfBetrag != null && gleich(pdfBetrag, pos)) {
+      out.push({ kind: 'warn', text: `${datei} ist fehlerhaft: Die Positionen der Datei ergeben ${fmtEur(pos)}, das PDF „${pdf!.datei}“ bestätigt diesen Betrag. Gewertet werden die Positionen.` });
+      pdfErledigt = true;
+    } else if (pdfBetrag != null && gleich(pdfBetrag, ck.gaeb)) {
+      out.push({ kind: 'bad', text: `Die Positionen der GAEB-Datei ergeben nur ${fmtEur(pos)}, ${datei} und PDF „${pdf!.datei}“ nennen ${fmtEur(ck.gaeb)} – fehlen Positionen oder Preise? Gewertet werden die Positionen.` });
+      pdfErledigt = true;
+    } else out.push({ kind: 'warn', text: `${datei} passt nicht zur Summe ihrer Positionen (${fmtEur(pos)}). Gewertet werden die Positionen.` });
+  }
+  if (pdf && !pdfErledigt) {
     if (!pdf.lesbar) out.push({ kind: 'info', text: `PDF „${pdf.datei}“ ohne lesbaren Text (Scan) – Endsumme dort nicht automatisch prüfbar` });
-    else if (pdf.betrag != null && !gleich(pdf.betrag, ref)) out.push({ kind: 'bad', text: `PDF „${pdf.datei}“ nennt Endsumme ${fmtEur(pdf.betrag)}, GAEB ${fmtEur(ref)}` });
-    else if (pdf.gefunden || pdf.betrag != null) out.push({ kind: 'ok', text: 'Endsumme im PDF bestätigt' });
+    else if (pdfBetrag != null && !gleich(pdfBetrag, pos)) out.push({ kind: 'bad', text: `PDF „${pdf.datei}“ nennt Endsumme ${fmtEur(pdfBetrag)}, die Positionen der GAEB-Datei ergeben ${fmtEur(pos)}` });
+    else if (pdf.gefunden || pdfBetrag != null) out.push({ kind: 'ok', text: 'Endsumme im PDF bestätigt' });
     else out.push({ kind: 'info', text: `Endsumme nicht im PDF „${pdf.datei}“ gefunden` });
   }
   return out;

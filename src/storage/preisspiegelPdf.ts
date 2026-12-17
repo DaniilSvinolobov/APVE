@@ -207,11 +207,21 @@ export async function preisspiegelPdf(s: State, los: Los, rd: number, basis: Bas
   /* ---------- Tabellenseiten ---------- */
   const avail = PW - 2 * M;
   const WM = hasLv ? 48 : 0;
-  const MINC = 62, MAXC = 104;
-  const maxBid = Math.max(1, Math.floor((avail - (hasLv ? 200 : 240) - WM) / MINC) - refs.length);
+  /* Linke Spalte: bevorzugte Breite, schrumpft bis DMIN, damit alle Bieter auf eine Seite passen.
+     Bieterspalten: bevorzugt ab PREFC, notfalls bis MINC; erst darunter wird auf mehrere Seiten verteilt. */
+  const DPREF = hasLv ? 200 : 240, DMIN = hasLv ? 140 : 160;
+  const MINC = 50, PREFC = 64, MAXC = 104;
+  const maxBid = Math.max(1, Math.floor((avail - DMIN - WM) / MINC) - refs.length);
   const chunks: Cell[][] = [];
-  for (let i = 0; i < cells.length; i += maxBid) chunks.push(cells.slice(i, i + maxBid));
+  /* gleichmäßig verteilen (z. B. 5 + 5 statt 9 + 1) */
+  const nChunks = Math.ceil(cells.length / maxBid);
+  for (let i = 0, start = 0; i < nChunks; i++) {
+    const n = Math.ceil((cells.length - start) / (nChunks - i));
+    chunks.push(cells.slice(start, start + n));
+    start += n;
+  }
   if (!chunks.length) chunks.push([]);
+  const chunkStart = chunks.map((_, i) => chunks.slice(0, i).reduce((a, c) => a + c.length, 0));
 
   const LH = 9; // Zeilenhöhe innerhalb einer Positionszeile
   const npct = bases.length;
@@ -219,7 +229,8 @@ export async function preisspiegelPdf(s: State, los: Los, rd: number, basis: Bas
   let lastY = 0;
   chunks.forEach((cs, ci) => {
     const ncol = refs.length + cs.length;
-    const cw = ncol ? Math.min(MAXC, (avail - (hasLv ? 200 : 240) - WM) / ncol) : 0;
+    let cw = ncol ? Math.min(MAXC, (avail - DPREF - WM) / ncol) : 0;
+    if (ncol && cw < PREFC) cw = Math.min(PREFC, (avail - DMIN - WM) / ncol);
     const WD = avail - WM - ncol * cw;
     const x0 = M, xm = M + WD, xd = xm + WM;
     const colX = (i: number) => xd + i * cw;
@@ -250,9 +261,11 @@ export async function preisspiegelPdf(s: State, los: Los, rd: number, basis: Bas
       T(pg, 'Preisspiegel', M, TOP - 26, { f: F.b, size: 17 });
       const sx = M + F.b.widthOfTextAtSize('Preisspiegel', 17) + 12;
       T(pg, losTxt, sx, TOP - 18, { f: F.s, size: 9, w: PW - M - sx });
-      T(pg, `${rundeTxt}${chunks.length > 1 ? ` · Bieter ${ci * maxBid + 1}–${ci * maxBid + cs.length} von ${cells.length}` : ''}${bases.length ? ` · Abweichung in % ${bases.map((k) => (k === 'min' ? 'zum Günstigsten' : 'zum LV-Schätzpreis')).join(' und ')}` : ''}`, sx, TOP - 29, { size: 7.5, color: C.muted, w: PW - M - sx });
+      T(pg, `${rundeTxt}${chunks.length > 1 ? ` · Bieter ${chunkStart[ci] + 1}–${chunkStart[ci] + cs.length} von ${cells.length}` : ''}${bases.length ? ` · Abweichung in % ${bases.map((k) => (k === 'min' ? 'zum Günstigsten' : 'zum LV-Schätzpreis')).join(' und ')}` : ''}`, sx, TOP - 29, { size: 7.5, color: C.muted, w: PW - M - sx });
       /* Tabellenkopf */
-      const hy = TOP - 42, hh = 36;
+      /* Firmennamen in schmalen Spalten bis zu drei Zeilen, Kopf wächst mit */
+      const nameL = cs.map((c) => wrap(c.offer.firma || '–', F.s, 7.5, cw - 10, 3));
+      const hy = TOP - 42, hh = 36 + Math.max(0, ...nameL.map((l) => l.length - 2)) * 9;
       rbox(pg, x0, hy - hh, avail, hh, 5, C.head, C.line, 0.6);
       cols.forEach((c, i) => {
         const x = colX(i);
@@ -262,7 +275,7 @@ export async function preisspiegelPdf(s: State, los: Los, rd: number, basis: Bas
       if (hasLv) vline(pg, xm, hy - hh, hy);
       T(pg, hasLv ? 'Pos. / Leistung' : 'Position', x0 + 7, hy - 12, { f: F.s, size: 7.5, color: C.muted });
       if (hasLv) { T(pg, 'Menge', xm + WM / 2, hy - 12, { f: F.s, size: 7, color: C.muted, align: 'c' }); T(pg, 'Einheit', xm + WM / 2, hy - 22, { size: 6.5, color: C.faint, align: 'c' }); }
-      if (hasLv) T(pg, `je Position: EP · GP${npct ? ' · Abweichung' : ''} (€ netto)`, x0 + 7, hy - 22, { size: 6.5, color: C.faint, w: WD - 14 });
+      if (hasLv) wrap(`je Position: EP · GP${npct ? ' · Abweichung' : ''} (€ netto)`, F.r, 6.5, WD - 14, 2).forEach((l, j) => T(pg, l, x0 + 7, hy - 22 - j * 8, { size: 6.5, color: C.faint }));
       cols.forEach((c, i) => {
         const x = colX(i) + 5, w = cw - 10;
         if ('ref' in c) {
@@ -271,17 +284,17 @@ export async function preisspiegelPdf(s: State, los: Los, rd: number, basis: Bas
         } else {
           const o = c.cell.offer, dim = c.cell.excluded;
           T(pg, `Nr. ${o.nr}${dim ? ' · ausgeschl.' : ''}`, x, hy - 11, { size: 6.2, color: dim ? C.bad : C.faint, w });
-          wrap(o.firma || '–', F.s, 7.5, w, 2).forEach((l, j) => T(pg, l, x, hy - 21 - j * 9, { f: F.s, size: 7.5, color: dim ? C.faint : C.ink }));
+          nameL[i - refs.length].forEach((l, j) => T(pg, l, x, hy - 21 - j * 9, { f: F.s, size: 7.5, color: dim ? C.faint : C.ink }));
         }
       });
       y = hy - hh;
     };
     const need = (h: number) => { if (y - h < BOTTOM + 6) header(); };
     /** Spaltenraster einer Zeile zeichnen */
-    const grid = (top: number, h: number, fill?: RGB, refFill = true) => {
+    const grid = (top: number, h: number, fill?: RGB, refFill = true, span = false) => {
       if (fill) box(pg, x0, top - h, avail, h, fill);
       cols.forEach((c, i) => { if ('ref' in c && refFill && !fill) box(pg, colX(i), top - h, cw, h, C.ref); vline(pg, colX(i), top - h, top); });
-      if (hasLv) vline(pg, xm, top - h, top);
+      if (hasLv && !span) vline(pg, xm, top - h, top);
       vline(pg, x0, top - h, top); vline(pg, x0 + avail, top - h, top);
       hline(pg, x0, x0 + avail, top - h, C.line2);
     };
@@ -297,16 +310,18 @@ export async function preisspiegelPdf(s: State, los: Los, rd: number, basis: Bas
         const vs = allSums.filter((x, i) => x > 0 && valid.includes(cells[i]));
         const max = vs.length > 1 ? Math.max(...vs) : null;
         const tr = { avg: avgOf(vs), min: minOf(vs), sch: schaetzSumme(s, los, k) } as Record<RK, number | null>;
-        const th0 = 12 + Math.max(1, npct) * LH;
+        /* Titeltext überspannt Leistung + Menge und bricht innerhalb dieser Breite um */
+        const tx = x0 + 7 + Math.max(26, F.s.widthOfTextAtSize(k, 8) + 8);
+        const tl = wrap(s.titles[k] || `Titel ${k}`, F.s, 8, x0 + WD + WM - 7 - tx, 3);
+        const th0 = Math.max(12 + Math.max(1, npct) * LH, 21 + tl.length * LH);
         const firstH = ps[0] ? posH(ps[0]) : 0;
         need(th0 + firstH);
         const top = y;
-        grid(top, th0, C.titel);
+        grid(top, th0, C.titel, true, true);
         hline(pg, x0, x0 + avail, top, C.line, 0.7);
-        const tname = s.titles[k] || `Titel ${k}`;
         T(pg, k, x0 + 7, top - 11, { f: F.s, size: 8, color: C.muted });
-        T(pg, tname, x0 + 7 + Math.max(26, F.s.widthOfTextAtSize(k, 8) + 8), top - 11, { f: F.s, size: 8, w: WD + WM - 50 });
-        T(pg, `${ps.length} Pos.`, x0 + 7 + Math.max(26, F.s.widthOfTextAtSize(k, 8) + 8), top - 11 - LH, { size: 6.5, color: C.muted });
+        tl.forEach((l, j) => T(pg, l, tx, top - 11 - j * LH, { f: F.s, size: 8 }));
+        T(pg, `${ps.length} Pos.`, tx, top - 11 - tl.length * LH, { size: 6.5, color: C.muted });
         cols.forEach((c, i) => {
           const xr = colX(i) + cw - 5;
           if ('ref' in c) {
@@ -328,7 +343,7 @@ export async function preisspiegelPdf(s: State, los: Los, rd: number, basis: Bas
       if (zList.length) {
         need(14 + LH + 2 * LH + 6);
         const top = y, h = 14 + LH;
-        grid(top, h, C.neuK);
+        grid(top, h, C.neuK, true, true);
         hline(pg, x0, x0 + avail, top, C.line, 0.7);
         T(pg, 'neu', x0 + 7, top - 11, { f: F.s, size: 8, color: C.neuT });
         T(pg, 'Zusätzliche Positionen (nicht im LV)', x0 + 33, top - 11, { f: F.s, size: 8, w: WD + WM - 40 });
@@ -393,8 +408,9 @@ export async function preisspiegelPdf(s: State, los: Los, rd: number, basis: Bas
       const h = row.h ?? 16;
       need(h);
       const top = y;
-      grid(top, h, row.fill, !row.fill);
-      T(pg, row.label, (hasLv ? xm : x0 + WD) - 7, top - (h > 20 ? 13 : 11), { f: row.bold ? F.s : F.r, size: row.h ? 9 : 7.5, color: row.bold ? C.ink : C.muted, align: 'r', w: WD - 14 });
+      grid(top, h, row.fill, !row.fill, true);
+      /* Beschriftung überspannt Leistung + Menge (Mengenspalte ist in den Summen leer) */
+      T(pg, row.label, x0 + WD + WM - 7, top - (h > 20 ? 13 : 11), { f: row.bold ? F.s : F.r, size: row.h ? 9 : 7.5, color: row.bold ? C.ink : C.muted, align: 'r', w: WD + WM - 14 });
       cols.forEach((c, i) => {
         const xr = colX(i) + cw - 5;
         if ('ref' in c) { const t = row.ref?.(c.ref) ?? ''; if (t) num(pg, t, xr, top - (h > 20 ? 13 : 11), cw - 10, { f: row.h ? F.s : F.r, size: row.h ? 8 : 7.5, color: C.muted }); }
@@ -406,11 +422,11 @@ export async function preisspiegelPdf(s: State, los: Los, rd: number, basis: Bas
 
     /** Höhe einer Positionszeile */
     function posH(x: LvPos) {
-      const dl = wrap(x.kurz + (x.bedarf ? ' (Bedarf)' : ''), F.r, 7.5, WD - 14, 3);
+      const dl = wrap(x.kurz + (x.bedarf ? ' (Bedarf)' : ''), F.r, 7.5, WD - 14, 4);
       return 6 + Math.max(2 + npct, 1 + dl.length) * LH;
     }
     function drawPos(x: LvPos) {
-      const dl = wrap(x.kurz + (x.bedarf ? ' (Bedarf)' : ''), F.r, 7.5, WD - 14, 3);
+      const dl = wrap(x.kurz + (x.bedarf ? ' (Bedarf)' : ''), F.r, 7.5, WD - 14, 4);
       const h = posH(x);
       need(h);
       const top = y;

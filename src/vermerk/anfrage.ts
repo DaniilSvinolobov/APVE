@@ -1,6 +1,6 @@
 import type { Anfrage, AnfrageModus, Los, State } from '../domain/types';
 import { engereWahl, getBew, mindestEuro, positionsVergleich, type AufklPos, type Cell } from '../domain/calc';
-import { fmtNum } from '../domain/fmt';
+import { fmtEur, fmtNum, fmtPct, round2 } from '../domain/fmt';
 
 /** E-Mail an den Auftraggeber während der Angebotsprüfung: Ausschluss einzelner Bieter vorab empfehlen und für auffällige Positionen
  *  eine detaillierte Angebotskalkulation nachfordern lassen. Nur Text – ändert weder Wertung noch Vergabevermerk. */
@@ -50,18 +50,35 @@ export function anfrageBieter(s: State, los: Los, cells: Cell[], runde: number):
 }
 
 /** Vorschlag für die Begründung der Ausschlussempfehlung: Abstand zum Schätzpreis (nur ohne Schätzpreis zum günstigsten Angebot)
- *  und Ausreißer nach oben. Liegt das Angebot unter dem Schätzpreis, wird der Preis nicht als Grund genannt. */
-export function ausschlussAuto(s: State, b: AnfrageBieter): string {
+ *  und Ausreißer nach oben. Liegt das Angebot unter dem Schätzpreis, wird der Preis nicht als Grund genannt.
+ *  mehrzahl = Text für mehrere Bieter mit demselben Grund („die Angebote … liegen“). */
+export function ausschlussAuto(s: State, b: AnfrageBieter, mehrzahl = false): string {
   const { c } = b;
   const hoch = b.vergleich.filter((p) => p.status === 'auffaellig' && p.delta > 0).length >= 3;
+  const liegt = mehrzahl ? 'liegen' : 'liegt';
   const preis = c.dKosten != null
-    ? (c.dKosten > 0 ? `${c.dKosten > s.project.schwelle ? 'weit ' : ''}über unserem Schätzpreis liegt` : '')
-    : c.dMin != null && c.dMin > 0 ? `rund ${fmtNum(c.dMin, 0)} % über dem günstigsten Angebot liegt` : '';
-  const ausreisser = 'im Vergleich zu den anderen Bietern teilweise extreme Ausreißer nach oben aufweist';
-  if (preis && hoch) return `das Angebot ${preis} und ${ausreisser}`;
-  if (preis) return `das Angebot ${preis}`;
-  return hoch ? `das Angebot ${ausreisser}` : '';
+    ? (c.dKosten > 0 ? `${c.dKosten > s.project.schwelle ? 'weit ' : ''}über unserem Schätzpreis ${liegt}` : '')
+    : c.dMin != null && c.dMin > 0 ? `rund ${fmtNum(c.dMin, 0)} % über dem günstigsten Angebot ${liegt}` : '';
+  const ausreisser = `im Vergleich zu den anderen Bietern teilweise extreme Ausreißer nach oben ${mehrzahl ? 'aufweisen' : 'aufweist'}`;
+  const subj = mehrzahl ? 'die Angebote' : 'das Angebot';
+  if (preis && hoch) return `${subj} ${preis} und ${ausreisser}`;
+  if (preis) return `${subj} ${preis}`;
+  return hoch ? `${subj} ${ausreisser}` : '';
 }
+
+/** Bieter als Aufzählung: „den Bieter Nr. 005 A“ bzw. „die Bieter Nr. 005 A, Nr. 002 B und Nr. 003 C“. */
+const bieterListe = (bs: AnfrageBieter[]) => {
+  const n = bs.map((b, i) => `${i === 0 ? bieterNr(b.c.offer.nr) : `Nr. ${String(b.c.offer.nr).padStart(3, '0')}`} ${b.c.offer.firma}`);
+  return bs.length === 1 ? `den ${n[0]}` : `die ${n.slice(0, -1).join(', ')} und ${n[n.length - 1]}`;
+};
+
+/** Zeile je Position: Abweichung in % und in € (Menge × EP-Differenz) zum LV-Schätzpreis bzw. ohne ihn zum günstigsten Angebot. */
+const posZeile = (oz: string, v: AufklPos | undefined, mitSchaetz: boolean) => {
+  if (!v || v.ref == null || v.pct == null) return `– Pos. ${oz}`;
+  const bezug = v.refQuelle === 'schaetz' ? '' : mitSchaetz ? ' (kein Schätzpreis, zum günstigsten Angebot)' : '';
+  const eur = `${v.delta > 0 ? '+' : v.delta < 0 ? '−' : '±'}${fmtEur(Math.abs(v.delta))}`;
+  return `– Pos. ${oz}: ${fmtPct(v.pct)} · ${eur}${bezug}`;
+};
 
 export function anfrageText(s: State, los: Los, cells: Cell[], runde: number): string {
   const a = anfrageOf(s, los);
@@ -72,16 +89,32 @@ export function anfrageText(s: State, los: Los, cells: Cell[], runde: number): s
   const schaetz = Object.keys(s.schaetz ?? {}).length > 0;
 
   const out = [a.anrede.trim() || 'Sehr geehrte Damen und Herren,', '', `wir befinden uns noch in der Angebotsprüfung${losText}.`];
+  // Ausschlussempfehlungen mit gleichem Grund in einem Absatz zusammenfassen; eigener Absatz nur bei anderem Grund
+  const gruppen = new Map<string, { art: 'wertung' | 'grund' | 'auto'; text: string; bs: AnfrageBieter[] }>();
   for (const b of aus) {
-    const name = `${bieterNr(b.c.offer.nr)} ${b.c.offer.firma}`;
-    const grund = (a.grund[b.c.offer.id] ?? '').trim();
-    const wertung = getBew(s, b.c.offer.id, los.id).ausschluss.trim();
-    if (wertung) out.push('', `Wir empfehlen vorab, den ${name} aufgrund ${wertung.replace(/\.$/, '')} von der weiteren Angebotsprüfung auszuschließen.`);
-    else out.push('', `Wir empfehlen vorab, den ${name} von der weiteren Angebotsprüfung auszuschließen, da ${(grund || ausschlussAuto(s, b) || '[Grund angeben]').replace(/\.$/, '')}.`);
+    const wertung = getBew(s, b.c.offer.id, los.id).ausschluss.trim().replace(/\.$/, '');
+    const grund = (a.grund[b.c.offer.id] ?? '').trim().replace(/\.$/, '');
+    const g = wertung ? { art: 'wertung' as const, text: wertung } : grund ? { art: 'grund' as const, text: grund } : { art: 'auto' as const, text: ausschlussAuto(s, b) };
+    const key = `${g.art}|${g.text.toLowerCase().replace(/\s+/g, ' ')}`;
+    const vorh = gruppen.get(key);
+    if (vorh) vorh.bs.push(b); else gruppen.set(key, { ...g, bs: [b] });
+  }
+  for (const g of gruppen.values()) {
+    const wen = bieterListe(g.bs);
+    if (g.art === 'wertung') out.push('', `Wir empfehlen vorab, ${wen} aufgrund ${g.text} von der weiteren Angebotsprüfung auszuschließen.`);
+    else {
+      const text = g.art === 'auto' ? (g.bs.length > 1 ? ausschlussAuto(s, g.bs[0], true) : g.text) : g.text;
+      out.push('', `Wir empfehlen vorab, ${wen} von der weiteren Angebotsprüfung auszuschließen, da ${text || '[Grund angeben]'}.`);
+    }
   }
   if (nach.length) {
-    out.push('', `Wir bitten, für ${nach.length > 1 ? 'folgende Bieter' : 'folgenden Bieter'} für die jeweils aufgeführten Positionen eine detaillierte Angebotskalkulation nachzufordern, da diese ${schaetz ? 'von unserem LV-Schätzpreis' : 'vom günstigsten Angebot'} deutlich abweichen.`);
-    for (const b of nach) out.push('', `${bieterNr(b.c.offer.nr)} ${b.c.offer.firma}:`, `Pos. ${b.liste.join(', ')}`);
+    out.push('', `Wir bitten, für ${nach.length > 1 ? 'folgende Bieter' : 'folgenden Bieter'} für die jeweils aufgeführten Positionen eine detaillierte Angebotskalkulation nachzufordern, da diese ${schaetz ? 'von unserem LV-Schätzpreis' : 'vom günstigsten Angebot'} deutlich abweichen. Angegeben ist je Position die Abweichung des Einheitspreises in % und die Auswirkung auf die Positionssumme (Menge × Preisdifferenz) ${schaetz ? 'gegenüber unserem LV' : 'gegenüber dem günstigsten Angebot'}.`);
+    for (const b of nach) {
+      const byOz = new Map(b.vergleich.map((v) => [v.oz, v]));
+      const summe = round2(b.liste.reduce((acc, oz) => acc + (byOz.get(oz)?.delta ?? 0), 0));
+      out.push('', `${bieterNr(b.c.offer.nr)} ${b.c.offer.firma}:`, ...b.liste.map((oz) => posZeile(oz, byOz.get(oz), schaetz)));
+      if (b.liste.length > 1) out.push(`Summe der Abweichungen: ${summe > 0 ? '+' : summe < 0 ? '−' : '±'}${fmtEur(Math.abs(summe))}`);
+    }
   }
   out.push('', 'Für weitere Rückfragen stehe ich gerne zur Verfügung.', '', 'Mit freundlichen Grüßen');
   if (s.project.unterzeichner.trim()) out.push(s.project.unterzeichner.trim());

@@ -319,7 +319,11 @@ export function pruefNachDateien(d: State, offer: Offer) {
   for (const u of d.unterlagen) {
     if (SONDERZEILE.test(u.label.toLowerCase()) || !frei(u.id)) continue;
     if (matches(u.label, nach)) setNach(u.id, u.label);
-    else if (matches(u.label, names)) offer.pruef[u.id] = { s: 'ok', d: '', k: 'auto' };
+    else if (matches(u.label, names)) {
+      // nur der Dateiname passt – ob das Formblatt ausgefüllt ist, zeigt erst die Dokumentprüfung bzw. der Blick in die Datei
+      const datei = offer.dateien.find((x) => !istNach(x) && matches(u.label, [x.name.toLowerCase()]))?.name;
+      offer.pruef[u.id] = { s: 'ok', d: '', ...(datei ? { n: `Datei „${datei}“ liegt vor (nach Dateiname zugeordnet) – Inhalt und Unterschrift nicht geprüft.` } : {}), k: 'auto' };
+    }
     else delete offer.pruef[u.id];
   }
   // nachgereichte GAEB-Preisdatei (Nachforderung) → Prüfzeile „Preise vollständig (GAEB)“

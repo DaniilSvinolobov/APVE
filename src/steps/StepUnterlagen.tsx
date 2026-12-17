@@ -133,7 +133,7 @@ export function StepUnterlagen({ s, up }: { s: State; up: Up }) {
         for (const f of pdfs) p.offer.lvPdf.push({ name: base(f.path), befunde: sortBefunde(await pruefePdf(f, refFromDoc(p.doc), true)) });
       }
       // Gegenprobe: Endsumme im PDF des Bieters
-      for (const { g, p } of withGroup) { const ck = summenCheck(p.doc); p.offer.check = { ...ck, pdf: await pdfSummenCheck(g.files, ck.gaeb ?? ck.positionen) }; }
+      for (const { g, p } of withGroup) { const ck = summenCheck(p.doc); p.offer.check = { ...ck, pdf: await pdfSummenCheck(g.files, ck.positionen) }; }
       if (!parsed.length) {
         setMsg({ ok: false, text: hinweise.size ? [...hinweise.values()].join(' ') : files.some((f) => isLvFile(f.path)) ? 'Das sind LV-Dateien ohne Preise (x81/x82/x83) – das eigene LV gehört in den Schritt „Vergabe“.' : 'Keine Angebote erkannt (.x84/.p84/.d84, oder .x83/.p83/.d83 mit Preisen). PDF-Dateien allein können nicht ausgewertet werden.' });
       } else {
@@ -229,7 +229,7 @@ export function StepUnterlagen({ s, up }: { s: State; up: Up }) {
         {(nv || o.check) && (
           <div className="row offer-check">
             {nv && <NvAenderung s={s} o={o} />}
-            {o.check && <span className="muted">Summe Bieterdatei: <b>{fmtNum(o.check.gaeb ?? o.check.positionen)} €</b></span>}
+            {o.check && <span className="muted">Summe Bieterdatei: <b>{fmtNum(o.check.positionen)} €</b></span>}
             {o.check && summenFlags(s, o).map((f, k) => <Chip key={k} kind={f.kind}>{f.text}</Chip>)}
           </div>
         )}

@@ -7,7 +7,7 @@ import { degrees, type PDFFont, type PDFPage, type RGB } from 'pdf-lib';
 import type { Los, LvPos, State } from '../domain/types';
 import { computeLos, losPositions, lvFremd, schaetzSumme, titelKey, zkey, zusatzWert, type Cell } from '../domain/calc';
 import { fmtDate, fmtDateTime, fmtEur, fmtNum, fmtPct, round2 } from '../domain/fmt';
-import { BOTTOM, C, M, PH, PW, TOP, clean, downloadPdf, fit, hex, neuesPdf, wrap, type Fonts } from './pdfBasis';
+import { BOTTOM, C, M, PH, PW, TOP, clean, downloadPdf, fit, hex, logoEinbetten, logoMass, neuesPdf, wrap, type Fonts } from './pdfBasis';
 import { ohneLose } from '../domain/lose';
 
 export type Basis = 'min' | 'schaetz' | 'beide';
@@ -91,6 +91,8 @@ export async function preisspiegelPdf(s: State, los: Los, rd: number, basis: Bas
     : [];
   const rundeTxt = rd === 1 ? 'Hauptangebote' : `Nachverhandlung${rd > 2 ? ' ' + (rd - 1) : ''}`;
   const heute = new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  /** Datum des Dokuments: Datum des Vermerks, sonst heute */
+  const datum = p.datum ? fmtDate(p.datum) : heute;
   const projTxt = [p.nummer, p.titel].filter(Boolean).join(' · ') || 'Preisspiegel';
   const losTxt = ohneLose(s) ? los.name || p.titel || '' : `${los.nr}${los.name ? ' – ' + los.name : ''}`;
 
@@ -149,13 +151,11 @@ export async function preisspiegelPdf(s: State, los: Los, rd: number, basis: Bas
     for (const l of wrap(p.titel || 'Ohne Projektbezeichnung', F.s, 14, 360, 3)) { T(pg, l, lx, ly, { f: F.s, size: 14 }); ly -= 18; }
     for (const l of wrap(losTxt, F.r, 11, 360, 2)) { T(pg, l, lx, ly - 2, { size: 11, color: C.muted }); ly -= 15; }
     ly -= 14;
-    if (s.logo && /^data:image\/(png|jpe?g);base64,/.test(s.logo)) {
-      try {
-        const img = /png/.test(s.logo.slice(0, 20)) ? await doc.embedPng(s.logo) : await doc.embedJpg(s.logo);
-        const sc = Math.min(200 / img.width, 70 / img.height, 1);
-        pg.drawImage(img, { x: lx, y: ly - img.height * sc, width: img.width * sc, height: img.height * sc });
-        ly -= img.height * sc + 14;
-      } catch { /* Logo nicht einbettbar – ohne Logo weiter */ }
+    const img = await logoEinbetten(doc, s.logo);
+    if (img) {
+      const g = logoMass(img, 200, 70);
+      pg.drawImage(img, { x: lx, y: ly - g.h, width: g.w, height: g.h });
+      ly -= g.h + 14;
     }
     const adr = [p.ersteller, p.vergabestelle && p.vergabestelle !== p.ersteller ? p.vergabestelle : '', p.ort].filter(Boolean);
     if (adr.length) {
@@ -199,8 +199,9 @@ export async function preisspiegelPdf(s: State, los: Los, rd: number, basis: Bas
     rbox(pg, rx, y - sh, rw, sh, 6, C.white, C.line, 0.8);
     T(pg, 'ANGEBOTSPRÜFUNG', rx + 9, y - 12, { f: F.s, size: 6.2, color: C.faint });
     T(pg, 'Alle Angebote wurden erfasst, rechnerisch geprüft und ausgewertet.', rx + 9, y - 26, { size: 8.5, w: rw - 18 });
+    T(pg, `${p.ort ? p.ort + ', ' : ''}den ${datum}`, rx + 9, y - sh + 28, { size: 9, w: rw - 18 });
     hline(pg, rx + 9, rx + rw - 9, y - sh + 22, C.muted, 0.6);
-    T(pg, `Ort, Datum, Unterschrift${p.unterzeichner ? ' – ' + p.unterzeichner : ''}`, rx + 9, y - sh + 11, { size: 7, color: C.muted, w: rw - 18 });
+    T(pg, ['Ort, Datum, Unterschrift', p.unterzeichner, p.ersteller].map(clean).filter(Boolean).join(' – '), rx + 9, y - sh + 11, { size: 7, color: C.muted, w: rw - 18 });
   }
 
   /* ---------- Tabellenseiten ---------- */
@@ -495,8 +496,10 @@ export async function preisspiegelPdf(s: State, los: Los, rd: number, basis: Bas
   const n = pages.length;
   pages.forEach((pg, i) => {
     hline(pg, M, PW - M, BOTTOM - 10, C.line, 0.6);
-    T(pg, i === 0 ? `${projTxt} · ${losTxt}` : 'Alle Einzelbeträge netto in EUR · Nachlass ohne Bedingung eingerechnet, Skonto informativ', M, BOTTOM - 21, { size: 7, color: C.muted, w: PW - 2 * M - 160 });
-    T(pg, `Stand ${heute} · Seite ${i + 1} von ${n}`, PW - M, BOTTOM - 21, { size: 7, color: C.muted, align: 'r' });
+    const re = [clean(p.ersteller), `Stand ${datum}`, `Seite ${i + 1} von ${n}`].filter(Boolean).join(' · ');
+    const rw = Math.min(F.r.widthOfTextAtSize(fit(re, F.r, 7, 330), 7), 330);
+    T(pg, re, PW - M, BOTTOM - 21, { size: 7, color: C.muted, align: 'r', w: 330 });
+    T(pg, i === 0 ? `${projTxt} · ${losTxt}` : 'Alle Einzelbeträge netto in EUR · Nachlass ohne Bedingung eingerechnet, Skonto informativ', M, BOTTOM - 21, { size: 7, color: C.muted, w: PW - 2 * M - rw - 14 });
   });
 
   return doc.save();

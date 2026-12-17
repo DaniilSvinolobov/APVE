@@ -2,7 +2,7 @@
  * Gemeinsame Grundlagen der im Browser erzeugten PDF-Anlagen (Preisspiegel, Vollständigkeitsprüfung):
  * Schrift Inter wie in der Oberfläche, Farben aus styles.css, Kürzen und Umbrechen von Text, Download.
  */
-import { PDFDocument, rgb, type PDFFont } from 'pdf-lib';
+import { PDFDocument, rgb, type PDFFont, type PDFImage } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit'; // WOFF statt WOFF2: fontkit kann WOFF2 nicht als Teilmenge einbetten
 import inter400 from '@fontsource/inter/files/inter-latin-400-normal.woff?url';
 import inter500 from '@fontsource/inter/files/inter-latin-500-normal.woff?url';
@@ -67,3 +67,15 @@ export function downloadPdf(bytes: Uint8Array, name: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+
+/** Logo (data-URL PNG/JPG) einbetten; null, wenn keines gesetzt oder nicht lesbar. */
+export async function logoEinbetten(doc: PDFDocument, logo: string): Promise<PDFImage | null> {
+  if (!logo || !/^data:image\/(png|jpe?g);base64,/.test(logo)) return null;
+  try { return /png/.test(logo.slice(0, 20)) ? await doc.embedPng(logo) : await doc.embedJpg(logo); } catch { return null; }
+}
+
+/** Logo in einen Rahmen (max. w × h) einpassen; Größe zurückgeben. */
+export const logoMass = (img: PDFImage, w: number, h: number) => {
+  const sc = Math.min(w / img.width, h / img.height, 1);
+  return { w: img.width * sc, h: img.height * sc };
+};

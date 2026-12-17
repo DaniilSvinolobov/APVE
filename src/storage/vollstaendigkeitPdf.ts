@@ -7,7 +7,7 @@ import type { Offer, PStatus, State } from '../domain/types';
 import { PSTATUS } from '../domain/types';
 import { fmtDate } from '../domain/fmt';
 import { istHaupt } from '../domain/runden';
-import { BOTTOM, C, M, PH, PW, TOP, clean, downloadPdf, fit, hex, neuesPdf, wrap } from './pdfBasis';
+import { BOTTOM, C, M, PH, PW, TOP, clean, downloadPdf, fit, hex, logoEinbetten, logoMass, neuesPdf, wrap } from './pdfBasis';
 
 const TITEL = 'Prüfung auf Vollständigkeit der Angebotsunterlagen';
 const badL = hex('#fde8e6');
@@ -50,6 +50,10 @@ export async function vollstaendigkeitPdf(s: State): Promise<Uint8Array> {
   const offers = s.offers.filter(istHaupt); // Nachverhandlungen ergänzen das Hauptangebot, keine eigene Spalte
   const rows = s.unterlagen.filter((u) => u.label.trim());
   const heute = new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  /** Datum des Dokuments: Datum des Vermerks, sonst heute */
+  const datum = p.datum ? fmtDate(p.datum) : heute;
+  const logo = await logoEinbetten(doc, s.logo);
+  const lg = logo ? logoMass(logo, 120, 36) : { w: 0, h: 0 };
   const projTxt = [p.nummer, p.titel].filter(Boolean).join(' · ') || 'Vergabe';
   const avail = PW - 2 * M;
 
@@ -70,10 +74,13 @@ export async function vollstaendigkeitPdf(s: State): Promise<Uint8Array> {
   const neueSeite = (zusatz = '') => {
     pg = doc.addPage([PW, PH]);
     pages.push(pg);
-    T(pg, projTxt, M, TOP, { f: F.s, size: 9, color: C.muted, w: avail });
-    T(pg, TITEL, M, TOP - 26, { f: F.b, size: 15 });
+    /* Logo oben rechts, Text daneben entsprechend schmaler */
+    if (logo) pg.drawImage(logo, { x: PW - M - lg.w, y: TOP + 9 - lg.h, width: lg.w, height: lg.h });
+    const tw = avail - (logo ? lg.w + 16 : 0);
+    T(pg, projTxt, M, TOP, { f: F.s, size: 9, color: C.muted, w: tw });
+    T(pg, TITEL, M, TOP - 26, { f: F.b, size: 15, w: tw });
     const sub = [p.auftraggeber ? `Auftraggeber: ${p.auftraggeber}` : '', `${offers.length} Angebot(e)`, zusatz].filter(Boolean).join(' · ');
-    T(pg, sub, M, TOP - 40, { size: 8, color: C.muted, w: avail });
+    T(pg, sub, M, TOP - 40, { size: 8, color: C.muted, w: tw });
     y = TOP - 54;
   };
 
@@ -147,12 +154,22 @@ export async function vollstaendigkeitPdf(s: State): Promise<Uint8Array> {
     }
   }
 
+  /* ---------- Ort, Datum, Unterschrift (wie im Vergabevermerk) ---------- */
+  const SW = 240;
+  y -= 34;
+  if (y - 40 < BOTTOM + 6) { neueSeite(); y -= 20; }
+  T(pg, `${p.ort ? p.ort + ', ' : ''}den ${datum}`, M, y, { size: 9, w: SW });
+  y -= 30;
+  pg.drawLine({ start: { x: M, y }, end: { x: M + SW, y }, thickness: 0.6, color: C.muted });
+  y -= 11;
+  for (const l of [clean(p.unterzeichner), clean(p.ersteller)].filter(Boolean)) { T(pg, l, M, y, { size: 8.5, w: SW + 200 }); y -= 11; }
+
   /* ---------- Fußzeilen ---------- */
   const n = pages.length;
   pages.forEach((pg, i) => {
     pg.drawLine({ start: { x: M, y: BOTTOM - 10 }, end: { x: PW - M, y: BOTTOM - 10 }, thickness: 0.6, color: C.line });
-    T(pg, [p.datum ? fmtDate(p.datum) : '', p.ersteller].filter(Boolean).join(' · ') || projTxt, M, BOTTOM - 21, { size: 7, color: C.muted, w: PW - 2 * M - 160 });
-    T(pg, `Stand ${heute} · Seite ${i + 1} von ${n}`, PW - M, BOTTOM - 21, { size: 7, color: C.muted, align: 'r' });
+    T(pg, [clean(p.ersteller), p.ort].filter(Boolean).join(' · ') || projTxt, M, BOTTOM - 21, { size: 7, color: C.muted, w: PW - 2 * M - 160 });
+    T(pg, `Stand ${datum} · Seite ${i + 1} von ${n}`, PW - M, BOTTOM - 21, { size: 7, color: C.muted, align: 'r' });
   });
 
   return doc.save();

@@ -22,6 +22,15 @@ export async function zerlegen(d: DocFile): Promise<Teil[]> {
     // nicht zerlegbar (beschädigt o. Ä.): klein genug → unverändert, sonst Seiten als Bilder
     return d.data.length <= MAX_TEIL ? [{ datei: d.path, label: d.path, mime: d.mime, data: d.data, seiten: 1 }] : seitenAlsBilder(d, 1, Infinity);
   }
+  // Verschlüsselte PDFs (z. B. Formblätter des VHB mit Besitzerkennwort): pdf-lib kann sie nicht lesen oder zerlegen,
+  // und die KI kann sie nicht öffnen – pdf.js entschlüsselt sie und rechnet die Seiten als Bilder (leere Felder bleiben sichtbar).
+  if (src.isEncrypted) return seitenAlsBilder(d, 1, Infinity);
+  try { return await mitPdfLib(d, src); }
+  catch { return seitenAlsBilder(d, 1, Infinity); } // Aufbau beschädigt: Seiten als Bilder
+}
+
+async function mitPdfLib(d: DocFile, src: Awaited<ReturnType<typeof import('pdf-lib').PDFDocument.load>>): Promise<Teil[]> {
+  const { PDFDocument } = await import('pdf-lib');
   const n = src.getPageCount();
   if (n <= SEITEN_JE_TEIL && d.data.length <= MAX_TEIL) return [{ datei: d.path, label: d.path, mime: d.mime, data: d.data, seiten: n }];
 
@@ -57,7 +66,7 @@ async function seitenAlsBilder(d: DocFile, von: number, bis: number, gesamt?: nu
     canvas.width = Math.round(vp.width); canvas.height = Math.round(vp.height);
     await page.render({ canvasContext: canvas.getContext('2d')!, viewport: vp }).promise;
     const data = await canvasJpeg(canvas);
-    teile.push({ datei: d.path, label: `${d.path} [Seite ${i} von ${n}, als Bild]`, mime: 'image/jpeg', data, seiten: 1 });
+    teile.push({ datei: d.path, label: n === 1 ? `${d.path} [als Bild]` : `${d.path} [Seite ${i} von ${n}, als Bild]`, mime: 'image/jpeg', data, seiten: 1 });
   }
   await doc.destroy();
   return teile;

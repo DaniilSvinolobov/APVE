@@ -22,6 +22,9 @@ export function b64(data: Uint8Array): string {
   return btoa(s);
 }
 
+/** Sperrdatei von Office („~$Name.docx“): wenige Byte, enthält nur den Benutzernamen. */
+export const istSperrdatei = (path: string) => /^~\$/.test(path.split('/').pop() ?? '');
+
 export class KiError extends Error { constructor(msg: string, public status = 0) { super(msg); } }
 
 /** Word-Datei als Text (UTF-8) für die Prüfung; Claude kann .docx nicht selbst öffnen. */
@@ -39,12 +42,17 @@ export async function pruefeAngebot(docs: DocFile[], zeilen: { id: string; label
   const fehler: string[] = [];
   let grund = '';
   for (const d of docs) {
+    // Sperrdateien von Word/Excel („~$…“, entstehen beim Öffnen) sind keine Unterlagen
+    if (istSperrdatei(d.path)) continue;
     // leere Dateien und Formate, die nicht lesbar sind (.doc, Excel …), nicht senden, sondern als „nicht geprüft“ melden
     try {
       if (d.data.length && /\.docx$/i.test(d.path)) teile.push(await wordTeil(d));
       else if (d.data.length && /\.(pdf|png|jpe?g)$/i.test(d.path)) teile.push(...(await zerlegen(d)));
-      else fehler.push(d.path);
-    } catch { fehler.push(d.path); }
+      else { fehler.push(d.path); grund ||= d.data.length ? 'Dateiformat kann nicht geprüft werden.' : 'Datei ist leer.'; }
+    } catch (e) {
+      fehler.push(d.path);
+      grund ||= `Datei nicht lesbar (${e instanceof Error ? e.message : String(e)}).`;
+    }
   }
   const roh: { i: number; k: KiDoc }[] = [];
   let fertig = 0, abbruch = null as KiError | null;

@@ -367,11 +367,12 @@ export async function preisspiegelPdf(s: State, los: Los, rd: number, basis: Bas
       if (!c.nachlass) { T(pg, '–', xr, top - 11, { color: C.faint, align: 'r' }); return; }
       num(pg, `${fmtNum(c.nachlass)} % · −${fmtNum(nlBetrag(c) ?? 0)}`, xr, top - 11, cw - 10, { color: colTxt(c, C.ink) });
     } });
-    sumRows.push({ label: 'Gesamt netto', h: 34, fill: C.brandL, bold: true, ref: (k) => fmtEur(refTot(k, (c) => c.net)), cell: (c, _x, top, xr) => {
+    // Rang und KV-Abweichung als Chips untereinander, rechtsbündig – nebeneinander passen sie in schmale Bieterspalten nicht
+    sumRows.push({ label: 'Gesamt netto', h: 46, fill: C.brandL, bold: true, ref: (k) => fmtEur(refTot(k, (c) => c.net)), cell: (c, _x, top, xr) => {
       num(pg, fmtEur(c.net), xr, top - 13, cw - 10, { f: F.b, size: 9, color: colTxt(c, C.ink) });
-      let cx = xr;
-      if (c.dKosten != null) cx -= chip(pg, `KV ${fmtPct(c.dKosten)}`, cx, top - 27, 'info', 'r') + 3;
-      if (c.rank) chip(pg, `Rang ${c.rank}`, cx, top - 27, c.rank === 1 ? 'ok' : 'info', 'r');
+      let cy = top - 26;
+      if (c.rank) { chip(pg, `Rang ${c.rank}`, xr, cy, c.rank === 1 ? 'ok' : 'info', 'r'); cy -= 12; }
+      if (c.dKosten != null) chip(pg, `KV ${fmtPct(c.dKosten)}`, xr, cy, 'info', 'r');
     } });
     sumRows.push({ label: `zzgl. MwSt. (${fmtNum(p.mwst, 1)} %)`, ref: (k) => { const n = refTot(k, (c) => c.net); return n == null ? '' : fmtNum(round2(n * (mw - 1))); }, cell: plain((c) => (c.net == null ? '' : fmtNum(round2(c.net * (mw - 1)))), { color: C.muted }) });
     sumRows.push({ label: 'Gesamt brutto', bold: true, ref: (k) => { const n = refTot(k, (c) => c.net); return n == null ? '' : fmtNum(round2(n * mw)); }, cell: plain((c) => (c.gross == null ? '' : fmtNum(c.gross)), { f: F.s }) });

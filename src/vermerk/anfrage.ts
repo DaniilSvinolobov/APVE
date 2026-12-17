@@ -108,12 +108,12 @@ export function anfrageText(s: State, los: Los, cells: Cell[], runde: number): s
     }
   }
   if (nach.length) {
-    out.push('', `Wir bitten, für ${nach.length > 1 ? 'folgende Bieter' : 'folgenden Bieter'} für die jeweils aufgeführten Positionen eine detaillierte Angebotskalkulation nachzufordern, da diese ${schaetz ? 'von unserem LV-Schätzpreis' : 'vom günstigsten Angebot'} deutlich abweichen. Angegeben ist je Position die Abweichung des Einheitspreises in % und die Auswirkung auf die Positionssumme (Menge × Preisdifferenz) ${schaetz ? 'gegenüber unserem LV' : 'gegenüber dem günstigsten Angebot'}.`);
+    out.push('', `Wir bitten, für ${nach.length > 1 ? 'folgende Bieter' : 'folgenden Bieter'} für die jeweils aufgeführten Positionen eine detaillierte Angebotskalkulation nachzufordern, da diese ${schaetz ? 'von unserem LV-Schätzpreis' : 'vom günstigsten Angebot'} deutlich abweichen. Angegeben ist je Position die Abweichung des Einheitspreises in % und die Auswirkung auf die Positionssumme (Menge × Preisdifferenz) ${schaetz ? 'gegenüber unserem LV' : 'gegenüber dem günstigsten Angebot'}.${nach.some((b) => b.manuell) ? '' : ` Aufgeführt sind nur auffällige Positionen (Abweichung über ${fmtNum(s.project.abweichung, 0)} % und Auswirkung ab ${fmtEur(mindestEuro(cells, runde))}), nicht sämtliche Abweichungen des Angebots.`}`);
     for (const b of nach) {
       const byOz = new Map(b.vergleich.map((v) => [v.oz, v]));
       const summe = round2(b.liste.reduce((acc, oz) => acc + (byOz.get(oz)?.delta ?? 0), 0));
       out.push('', `${bieterNr(b.c.offer.nr)} ${b.c.offer.firma}:`, ...b.liste.map((oz) => posZeile(oz, byOz.get(oz), schaetz)));
-      if (b.liste.length > 1) out.push(`Summe der Abweichungen: ${summe > 0 ? '+' : summe < 0 ? '−' : '±'}${fmtEur(Math.abs(summe))}`);
+      if (b.liste.length > 1) out.push(`Summe der aufgeführten Positionen: ${summe > 0 ? '+' : summe < 0 ? '−' : '±'}${fmtEur(Math.abs(summe))}`);
     }
   }
   out.push('', 'Für weitere Rückfragen stehe ich gerne zur Verfügung.', '', 'Mit freundlichen Grüßen');

@@ -1,6 +1,6 @@
 import type { Anfrage, AnfrageModus, Los, State } from '../domain/types';
 import { engereWahl, getBew, mindestEuro, positionsVergleich, type AufklPos, type Cell } from '../domain/calc';
-import { fmtEur, fmtNum, fmtPct, round2 } from '../domain/fmt';
+import { fmtEur, fmtNum, round2 } from '../domain/fmt';
 
 /** E-Mail an den Auftraggeber während der Angebotsprüfung: Ausschluss einzelner Bieter vorab empfehlen und für auffällige Positionen
  *  eine detaillierte Angebotskalkulation nachfordern lassen. Nur Text – ändert weder Wertung noch Vergabevermerk. */
@@ -72,13 +72,14 @@ const bieterListe = (bs: AnfrageBieter[]) => {
   return bs.length === 1 ? `den ${n[0]}` : `die ${n.slice(0, -1).join(', ')} und ${n[n.length - 1]}`;
 };
 
-/** Zeile je Position: Abweichung in % und in € (Menge × EP-Differenz) zum LV-Schätzpreis bzw. ohne ihn zum günstigsten Angebot. */
-const posZeile = (oz: string, v: AufklPos | undefined, mitSchaetz: boolean) => {
-  if (!v || v.ref == null || v.pct == null) return `– Pos. ${oz}`;
-  const bezug = v.refQuelle === 'schaetz' ? '' : mitSchaetz ? ' (kein Schätzpreis, zum günstigsten Angebot)' : '';
-  const eur = `${v.delta > 0 ? '+' : v.delta < 0 ? '−' : '±'}${fmtEur(Math.abs(v.delta))}`;
-  return `– Pos. ${oz}: ${fmtPct(v.pct)} · ${eur}${bezug}`;
+/** Positionen eines Bieters als Liste: eine Zeile, bei langen Listen eine Zeile je LV-Titel (OZ ohne letzte Stufe). */
+const posZeilen = (liste: string[]): string[] => {
+  if (liste.length <= 10) return [`Pos. ${liste.join(', ')}`];
+  const titel = new Map<string, string[]>();
+  for (const oz of liste) { const t = oz.includes('.') ? oz.slice(0, oz.lastIndexOf('.')) : ''; titel.set(t, [...(titel.get(t) ?? []), oz]); }
+  return [...titel.values()].map((z) => `Pos. ${z.join(', ')}`);
 };
+const eurVz = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : '±'}${fmtEur(Math.abs(x))}`;
 
 export function anfrageText(s: State, los: Los, cells: Cell[], runde: number): string {
   const a = anfrageOf(s, los);
@@ -108,12 +109,19 @@ export function anfrageText(s: State, los: Los, cells: Cell[], runde: number): s
     }
   }
   if (nach.length) {
-    out.push('', `Wir bitten, für ${nach.length > 1 ? 'folgende Bieter' : 'folgenden Bieter'} für die jeweils aufgeführten Positionen eine detaillierte Angebotskalkulation nachzufordern, da diese ${schaetz ? 'von unserem LV-Schätzpreis' : 'vom günstigsten Angebot'} deutlich abweichen. Angegeben ist je Position die Abweichung des Einheitspreises in % und die Auswirkung auf die Positionssumme (Menge × Preisdifferenz) ${schaetz ? 'gegenüber unserem LV' : 'gegenüber dem günstigsten Angebot'}.${nach.some((b) => b.manuell) ? '' : ` Aufgeführt sind nur auffällige Positionen (Abweichung über ${fmtNum(s.project.abweichung, 0)} % und Auswirkung ab ${fmtEur(mindestEuro(cells, runde))}), nicht sämtliche Abweichungen des Angebots.`}`);
+    const bezug = schaetz ? 'von unserem LV-Schätzpreis' : 'vom günstigsten Angebot';
+    // Auswahlregel nur nennen, wenn die Listen aus ihr folgen (von Hand geänderte Listen können andere Positionen enthalten)
+    const regel = nach.some((b) => b.manuell) ? 'deutlich abweichen'
+      : `um mehr als ${fmtNum(s.project.abweichung, 0)} % abweichen und sich jeweils mit mindestens ${fmtEur(mindestEuro(cells, runde))} auf die Positionssumme auswirken`;
+    out.push('', `Wir bitten, für ${nach.length > 1 ? 'folgende Bieter' : 'folgenden Bieter'} für die jeweils aufgeführten Positionen eine detaillierte Angebotskalkulation nachzufordern, da diese ${bezug} ${regel}. Angegeben ist je Bieter die Summe der Auswirkungen dieser Positionen (Menge × Preisdifferenz) ${schaetz ? 'gegenüber unserem LV' : 'gegenüber dem günstigsten Angebot'}.`);
     for (const b of nach) {
       const byOz = new Map(b.vergleich.map((v) => [v.oz, v]));
       const summe = round2(b.liste.reduce((acc, oz) => acc + (byOz.get(oz)?.delta ?? 0), 0));
-      out.push('', `${bieterNr(b.c.offer.nr)} ${b.c.offer.firma}:`, ...b.liste.map((oz) => posZeile(oz, byOz.get(oz), schaetz)));
-      if (b.liste.length > 1) out.push(`Summe der aufgeführten Positionen: ${summe > 0 ? '+' : summe < 0 ? '−' : '±'}${fmtEur(Math.abs(summe))}`);
+      // Positionen ohne eigenen Schätzpreis werden mit dem günstigsten Angebot verglichen – das gehört in den Text
+      const ohneSchaetz = schaetz ? b.liste.filter((oz) => { const v = byOz.get(oz); return v?.ref != null && v.refQuelle !== 'schaetz'; }) : [];
+      out.push('', `${bieterNr(b.c.offer.nr)} ${b.c.offer.firma}:`, ...posZeilen(b.liste));
+      if (ohneSchaetz.length) out.push(`(ohne Schätzpreis, Vergleich zum günstigsten Angebot: Pos. ${ohneSchaetz.join(', ')})`);
+      out.push(`Auswirkung gesamt: ${eurVz(summe)}`);
     }
   }
   out.push('', 'Für weitere Rückfragen stehe ich gerne zur Verfügung.', '', 'Mit freundlichen Grüßen');
